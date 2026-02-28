@@ -1,0 +1,130 @@
+{
+  "projectType": "frontend",
+  "projectName": "Stellar Miner",
+  "projectDescription": "An idle space mining game built with TypeScript, Vue 3, and Domain-Driven Design architecture",
+  "theme": "aspen",
+  "primaryColor": "#0a7aff",
+  "lightColor": "#60a5fa",
+  "darkColor": "#1e3a8a",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "gameplay-basics"
+            ]
+          },
+          {
+            "group": "Game Mechanics",
+            "pages": [
+              "mechanics/mining",
+              "mechanics/upgrades",
+              "mechanics/crew-and-planets",
+              "mechanics/research",
+              "mechanics/events",
+              "mechanics/quests",
+              "mechanics/prestige"
+            ]
+          },
+          {
+            "group": "Features",
+            "pages": [
+              "features/progression",
+              "features/achievements",
+              "features/settings",
+              "features/save-system"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Architecture",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "architecture/ddd-structure",
+              "architecture/layers",
+              "architecture/data-flow"
+            ]
+          },
+          {
+            "group": "Domain Model",
+            "pages": [
+              "architecture/entities",
+              "architecture/services",
+              "architecture/aggregates"
+            ]
+          },
+          {
+            "group": "Data Schemas",
+            "pages": [
+              "data/modules",
+              "data/research",
+              "data/events",
+              "data/achievements",
+              "data/save-format"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Development",
+        "groups": [
+          {
+            "group": "Getting Started",
+            "pages": [
+              "dev/setup",
+              "dev/project-structure",
+              "dev/scripts"
+            ]
+          },
+          {
+            "group": "Building",
+            "pages": [
+              "dev/testing",
+              "dev/deployment",
+              "dev/contributing"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Idle mining gameplay with click and passive production",
+    "Multi-planet expansion and crew management",
+    "Research tech tree and upgrade system",
+    "Random events and quest mechanics",
+    "Prestige system with permanent bonuses",
+    "Domain-Driven Design architecture",
+    "Vue 3 reactive UI with Pinia state management",
+    "Save/load system with offline progress",
+    "Three.js starfield visualization",
+    "Comprehensive testing with Vitest and Playwright"
+  ],
+  "publicApiSurface": [
+    "Player.create()",
+    "Player.addCoins()",
+    "Player.spendCoins()",
+    "Player.hireAstronaut()",
+    "Planet.create()",
+    "Planet.addUpgrade()",
+    "UpgradeService.purchaseUpgrade()",
+    "PlanetService.buyNewPlanet()",
+    "PrestigeService.prestige()",
+    "SaveLoadService.save()",
+    "SaveLoadService.load()",
+    "GameSession.create()",
+    "handlers.buyUpgrade()",
+    "handlers.mineClick()",
+    "handlers.prestigeRun()",
+    "eventBus.subscribe()",
+    "eventBus.emit()"
+  ]
+}
