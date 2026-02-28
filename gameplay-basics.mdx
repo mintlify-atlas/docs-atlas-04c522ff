@@ -1,0 +1,578 @@
+---
+title: Gameplay Basics
+description: Learn the core mechanics of Stellar Miner including mining, upgrades, crew management, research, and prestige.
+---
+
+# Gameplay Basics
+
+Stellar Miner is an incremental idle game with deep progression systems. This guide covers the fundamental mechanics you'll encounter from your first click to your first prestige.
+
+## Core Loop
+
+The game revolves around a simple but engaging loop:
+
+1. **Mine coins** by clicking or through automated production
+2. **Purchase modules** (upgrades) to increase production
+3. **Hire astronauts** to staff modules and boost production
+4. **Unlock research** to gain permanent bonuses
+5. **Discover planets** to expand your mining operations
+6. **Prestige** when you reach 5M coins for permanent multiplicative bonuses
+7. **Repeat** with increased power from prestige bonuses
+
+## Mining & Clicks
+
+### Basic Mining
+
+Mining is your primary way to earn coins, especially early in the game:
+
+- Click the **mine zone** (canvas area) to earn coins
+- Press **Space** to mine (configurable in Settings)
+- Enable **Space key repeat** in Settings to hold Space for continuous mining
+
+Before your first prestige, each click earns **1 coin**.
+
+### Post-Prestige Click Bonuses
+
+<Note>
+  After your **first prestige**, click mechanics become much more interesting with lucky multipliers and combos.
+</Note>
+
+Random click multipliers unlock after Prestige 1:
+
+| Type | Chance | Multiplier Range |
+|------|--------|------------------|
+| **Lucky** | 3.5% | 4× to 20× |
+| **Super Lucky** | 0.5% | 35× to 75× |
+| **Critical** | 0.12% | Very high |
+
+### Combo System
+
+Build combos by clicking within **2.4 seconds** of your previous click:
+
+- **Minimum 6 clicks** to activate combo multiplier
+- Each level adds **+9%** multiplier
+- Maximum **×1.55** multiplier
+- **Combo tiers**: Combo → Hot → On Fire → Unstoppable → Legendary → Mega
+
+Combos only affect click rewards, not passive production.
+
+### Shooting Stars
+
+Rare visual events in the mine zone:
+- A shooting star crosses the screen briefly
+- **Click it** to unlock the "Wish upon a star" achievement
+- One star at a time, short duration
+
+## Modules (Upgrades)
+
+<Note>
+  Modules unlock at **30 coins** and are your primary source of automated income.
+</Note>
+
+### Module Tiers
+
+Modules are organized into **10 tiers** with increasing costs and production:
+
+1. **Mining Robot** (Tier 1) - Your first automated miner
+2. **Drill Array** (Tier 2)
+3. **Nano Excavator** (Tier 3)
+4. ... through Tier 10 **Nexus Collector**
+
+Each tier includes multiple module types (e.g., Solar Collector, Cryo Extractor) with different characteristics.
+
+### Module Costs
+
+The cost for each additional copy of a module scales exponentially:
+
+```
+cost = baseCost × 1.19^ownedCount
+```
+
+Example: If Mining Robot costs 30 coins base:
+- 1st copy: 30 coins
+- 2nd copy: 35.7 coins
+- 3rd copy: 42.5 coins
+- etc.
+
+### Installation Duration
+
+Modules don't activate immediately:
+- After purchase, modules **install** for a duration based on tier and cost
+- Installation can be **cancelled** for a refund
+- Progress is shown with a progress bar and time remaining
+- Once installed, modules contribute to production automatically
+
+### Planet Affinity
+
+Many modules perform better on specific planet types:
+
+| Planet Type | Examples |
+|-------------|----------|
+| **Rocky** | Earth-like planets |
+| **Desert** | Arid, sandy worlds |
+| **Ice** | Frozen, glacial planets |
+| **Volcanic** | Molten, lava-covered |
+| **Gas** | Gaseous giants |
+
+The UI shows "**Best on: Rocky**" for modules with affinity. Install modules on matching planets for bonus production.
+
+### Module Slots
+
+Each planet has limited module slots:
+- **Default**: 6 slots per planet
+- Each module uses **1 slot** when installed
+- **Add Slot** action expands capacity (cost scales with current slots)
+- Some research nodes make specific modules **slot-free**
+
+When buying a module with multiple planets available, a **planet choice modal** lets you select the installation target.
+
+## Crew (Astronauts)
+
+<Note>
+  Crew unlocks at **1,500 coins** and provides essential production bonuses.
+</Note>
+
+### Hiring Astronauts
+
+Hire crew to staff your modules and boost production:
+
+```
+cost = 2,500 × 1.2^astronautCount
+```
+
+- 1st astronaut: 2,500 coins
+- 2nd astronaut: 3,000 coins
+- 3rd astronaut: 3,600 coins
+- etc.
+
+### Crew Roles
+
+Astronauts have specialized roles with unique bonuses:
+
+| Role | Primary Bonus |
+|------|---------------|
+| **Miner** | Increased mining production |
+| **Scientist** | Faster research, higher success chance |
+| **Pilot** | Guarantees expedition survivor |
+| **Medic** | Reduces expedition death chance |
+| **Engineer** | Equipment and module bonuses |
+
+Roles unlock through research nodes in the **Crew** branch.
+
+### Production Bonuses
+
+- Base: **+1.5%** production per astronaut (stacking)
+- Role-specific bonuses apply on top
+- **Veterans** (survivors from expeditions) provide additional small bonuses
+
+### Crew Capacity
+
+You can hire up to your crew capacity:
+
+```
+maxAstronauts = 2 × planetCount + totalHousing × 2
+```
+
+- Base: **2 astronauts per planet**
+- Each **housing module** adds **+2 capacity** (global)
+- **Overcrowding**: Exceeding capacity applies a morale malus
+
+### Crew Assignment
+
+Modules require astronauts to operate:
+- Each module specifies a crew requirement (e.g., "Requires 2 crew")
+- Purchasing a module **assigns crew** from your free pool
+- Crew assigned to equipment are not available for expeditions
+- Research can make modules **crew-free**
+
+## Research Tree
+
+<Note>
+  Research unlocks at **12,000 coins** and provides powerful permanent bonuses.
+</Note>
+
+### How Research Works
+
+1. **Select a node** from the skill tree (prerequisites must be unlocked)
+2. **Pay the cost** in coins (and research data for advanced nodes)
+3. **Wait for progress** duration (reduced by scientists)
+4. **Success or failure** determined by success chance
+
+### Success Chance
+
+Research success is influenced by:
+
+```
+effectiveChance = baseChance × scientistMultiplier + partialProgress
+```
+
+- **Base chance**: Specified per node (e.g., 70%)
+- **Scientist multiplier**: 1 + (scientistCount × bonus), capped at +18%
+- **Partial progress**: Accumulated from previous failures on this node
+
+### Failure Mechanics
+
+When research fails:
+- Coins are **lost**
+- Failure count increments for this node
+- Next attempt has **higher success chance** (partial progress)
+- Next attempt costs **less** (cost reduction per failure)
+
+**Pity system**: After **4 failures** on the same node, the next attempt is **guaranteed success**.
+
+### Research Branches
+
+The tree is organized into logical branches:
+
+| Branch | Focus |
+|--------|-------|
+| **Core** | Shared root nodes, fundamental bonuses |
+| **Crew** | Unlock roles, reduce crew requirements, housing bonuses |
+| **Modules** | Production %, click %, slot-free/crew-free upgrades |
+| **Expeditions** | Faster expeditions, reduced death chance, unlock types |
+
+Completing a full branch grants **bonus production %** and **click %**.
+
+### Research Data
+
+Advanced research nodes require **research data** in addition to coins:
+- Earned from **successful expeditions**
+- Amount: `researchDataPerExpeditionSuccess` (from config)
+- **Resets on prestige**
+
+### Prestige Research Points
+
+Each prestige grants **prestige research points**:
+- **Persist across runs** (not reset on prestige)
+- Spend 1 point for **guaranteed success** on any research attempt (checkbox in UI)
+- Use strategically on expensive or low-chance nodes
+
+## Planets & Expeditions
+
+<Note>
+  Planets unlock at **120,000 coins** and dramatically expand your production capacity.
+</Note>
+
+### Discovering Planets
+
+New planets are discovered through expeditions:
+
+1. **Launch expedition** from Empire tab
+2. **Assign 2-6 astronauts** (scales with planet count)
+3. **Wait for duration** (increases with planet count)
+4. **Resolve**: If any astronaut survives, planet is discovered
+
+**Cost formula**:
+```
+cost = 120,000 × (planetCount + 1) × 1.28^planetCount
+```
+
+### Expedition Risk
+
+Each astronaut has a **death chance** during expeditions:
+- If **all astronauts die**, the expedition fails and no planet is discovered
+- **Pilot** in composition: Guarantees at least one survivor
+- **Medic** in composition: Reduces death chance for all crew
+- Survivors become **veterans** with small production bonuses
+
+### Planet Bonuses
+
+Each additional planet provides:
+- **+4% production** (multiplicative)
+- **+2 crew capacity** (base)
+- **6 module slots** (default, expandable)
+- New installation site for modules with planet affinity
+
+### Solar Systems
+
+Planets are grouped into solar systems:
+- **4 planets per system**
+- Procedural system names (e.g., "Alpha Centauri", "Kepler-442")
+- Display format: "Mars (Sol System)"
+
+## Random Events
+
+<Note>
+  Random events unlock at **120,000 coins** (same as planets).
+</Note>
+
+Events trigger automatically every ~2 minutes:
+
+### Event Types
+
+**Positive events** (boost production):
+- Meteor Storm: ×2 for 35 seconds
+- Rich Vein: ×2.5 for 25 seconds
+- Solar Flare, Bountiful Deposit, etc.
+
+**Negative events** (reduce production):
+- Dust Storm: ×0.58 for 32 seconds
+- Solar Eclipse: ×0.48 for 40 seconds
+- Equipment Malfunction, etc.
+
+Negative events unlock after **4+ events** have triggered in the current run.
+
+### Event Mechanics
+
+- Events apply a **multiplier** to production for their duration
+- Multiple events **stack multiplicatively**
+- UI shows active event badges with name and multiplier
+- Events expire automatically after their duration
+
+## Quests
+
+<Note>
+  Quests unlock at **250,000 coins** and provide bonus coin rewards.
+</Note>
+
+### Quest Types
+
+Quests are randomly generated with various objectives:
+
+| Type | Objective |
+|------|------------|
+| **coins** | Reach X coins in wallet |
+| **production** | Reach X/s production rate |
+| **upgrade** | Own N copies of specific module |
+| **astronauts** | Hire X astronauts |
+| **prestige_today** | Prestige N times today (post-prestige only) |
+| **combo_tier** | Reach combo multiplier tier (e.g., 1.25×) |
+| **events_triggered** | Trigger N events this run |
+| **tier1_set** | Own at least one of every tier-1 module |
+
+### Quest Rewards
+
+Completing a quest grants **bonus coins**:
+- Reward scales with quest difficulty
+- **Streak multiplier** applies: +12% per streak level
+
+### Streak System
+
+ Build streaks for increased rewards:
+- **Claim within 5 minutes** of completion to extend streak
+- Maximum **3 streak levels** (+36% total bonus)
+- **Fail to claim in time**: Streak resets to 0
+
+The UI shows a countdown timer after quest completion.
+
+## Prestige System
+
+<Note>
+  Prestige becomes available at **5,000,000 coins** (current wallet).
+</Note>
+
+### What is Prestige?
+
+Prestige is a soft reset that trades your current progress for permanent multiplicative bonuses:
+
+**Reset** (lost on prestige):
+- Coins (wallet)
+- Planets and expeditions
+- Modules and installations
+- Crew (astronauts)
+- Research (unlocked nodes and progress)
+
+**Kept** (persist through prestige):
+- **Prestige level** (incremented by 1)
+- **Total coins ever** (lifetime stat)
+- **Prestige research points**
+- **Achievements**
+
+### Prestige Bonuses
+
+Each prestige grants permanent production bonuses:
+
+#### Base Bonus
+```
++7% production per prestige level
+```
+
+#### Banked Planet Bonus
+```
++1% production per planet discovered in previous run
+```
+
+Banked permanently (cumulative across all prestiges).
+
+#### Banked Research Bonus
+```
++0.5% production per research node completed in previous run
+```
+
+Banked permanently (cumulative across all prestiges).
+
+#### Click Bonus (Prestige 2+)
+```
++4% click damage per prestige level (starting from Prestige 2)
+```
+
+### Total Bonus Calculation
+
+```
+totalProductionBonus = 
+  (prestigeLevel × 7%) 
+  + (bankedPlanets × 1%) 
+  + (bankedResearch × 0.5%)
+```
+
+Example after Prestige 3 (discovered 5 planets and 10 research each run):
+```
+Base: 3 × 7% = 21%
+Planets: 3 runs × (5-1) planets × 1% = 12%
+Research: 3 runs × 10 nodes × 0.5% = 15%
+Total: 48% production bonus
+```
+
+### When to Prestige
+
+Consider prestiging when:
+- You've reached 5M coins and progress has slowed significantly
+- You've discovered multiple planets (to bank planet bonuses)
+- You've unlocked many research nodes (to bank research bonuses)
+- Your next upgrade/planet would take hours to afford
+
+<Warning>
+  Your first prestige will feel slow since you only get the +7% base bonus. Subsequent prestiges become faster due to banked bonuses.
+</Warning>
+
+## Progression Unlocks
+
+Features unlock automatically as you earn coins:
+
+| Threshold | Unlock |
+|-----------|--------|
+| **0 coins** | Welcome screen |
+| **30 coins** | Upgrades tab and module catalog |
+| **1,500 coins** | Crew hiring |
+| **12,000 coins** | Research tab and skill tree |
+| **120,000 coins** | Planets, expeditions, random events |
+| **250,000 coins** | Quest system |
+| **5,000,000 coins** | Prestige |
+
+The UI dynamically shows/hides tabs and features based on unlocks.
+
+## Achievements & Milestones
+
+### Achievements
+
+Unlock achievements by meeting specific criteria:
+- **Total clicks**: Click X times (lifetime)
+- **Upgrades count**: Own X total modules
+- **Astronauts**: Hire X crew
+- **Prestige level**: Reach prestige X
+- **Planets**: Discover X planets
+- **Total coins ever**: Earn X coins lifetime
+- **Quest streak**: Maintain streak level X
+- **Combo master**: Reach specific combo tiers
+- **Research**: Unlock X research nodes
+- **Shooting star**: Click a shooting star
+- **Secret achievements**: Hidden until unlocked (show "???")
+
+View achievements via the trophy icon in the header.
+
+### Milestones
+
+Milestones are **total coins ever** thresholds that trigger toast notifications:
+
+- 500, 5K, 25K, 100K, 500K, 1M, 5M, 25M, 100M, 500M, 1B, ... up to 1 quadrillion
+
+Milestones provide a sense of long-term progress across prestiges.
+
+## Offline Progress
+
+Stellar Miner continues generating coins while you're away:
+
+### Offline Production Rates
+
+- **0-12 hours**: Full production rate (100%)
+- **12-14 hours**: 80% production rate
+- **14-24 hours**: Linear decay from 80% to 50%
+- **24-48 hours**: Linear decay from 50% to 25%
+- **48+ hours**: 25% production rate (floor)
+
+**Minimum absence**: 1 minute before offline coins are calculated.
+
+When you return, a summary shows coins earned while away.
+
+## Settings & Accessibility
+
+Customize your experience in **Settings** (gear icon in header):
+
+### Visual Settings
+- **Theme**: Light or dark mode
+- **Starfield speed**: Animation speed
+- **Orbit lines**: Show/hide orbital lines
+- **Click particles**: Visual feedback on clicks
+- **Compact numbers**: Display as 1.2K, 1.5M, etc.
+
+### Gameplay Settings
+- **Space key repeat**: Allow holding Space to mine
+- **Layout**: Tabs (default) or One-page (all panels visible)
+- **Pause when background**: Stop production when tab is inactive
+
+### Accessibility Settings
+- **Reduce motion**: Minimize animations for users with vestibular disorders
+- **Sound effects**: Enable/disable audio feedback
+- **Language**: English or French (i18n)
+
+### Data Management
+- **Export save**: Download save file as backup
+- **Import save**: Restore from save file
+- **Reset progress**: Full game reset (with confirmation)
+
+## Early Game Strategy
+
+For your first minutes of play:
+
+<Steps>
+  <Step title="Mine your first coins">
+    Click the mine zone or press Space to earn your first 30 coins.
+  </Step>
+
+  <Step title="Buy your first module">
+    Purchase a **Mining Robot** (30 coins) to start automated production.
+  </Step>
+
+  <Step title="Balance clicking and buying">
+    Continue clicking while saving for more modules. Buy 2-3 Mining Robots before moving to tier 2.
+  </Step>
+
+  <Step title="Hire your first astronaut">
+    At 1,500 coins, hire an astronaut to unlock the +1.5% production bonus.
+  </Step>
+
+  <Step title="Unlock research">
+    At 12,000 coins, begin researching cost-effective nodes for production bonuses.
+  </Step>
+
+  <Step title="Discover your first planet">
+    At 120,000 coins, launch an expedition (assign 2 crew) to discover your second planet.
+  </Step>
+
+  <Step title="Focus on production">
+    Buy higher-tier modules, more crew, and research production bonuses to accelerate toward 5M coins.
+  </Step>
+
+  <Step title="First prestige">
+    At 5M coins, prestige to gain +7% permanent production and unlock lucky clicks/combos.
+  </Step>
+</Steps>
+
+## Next Steps
+
+Now that you understand the basics, dive deeper into specific systems:
+
+<CardGroup cols={2}>
+  <Card title="Research System" icon="flask" href="/mechanics/research">
+    Master the research tree and unlock powerful bonuses
+  </Card>
+  <Card title="Planet Mechanics" icon="globe" href="/mechanics/crew-and-planets">
+    Learn advanced expedition strategies and planet management
+  </Card>
+  <Card title="Module Catalog" icon="gears" href="/mechanics/upgrades">
+    Explore all module tiers and planet affinity optimization
+  </Card>
+  <Card title="Prestige Strategy" icon="trophy" href="/mechanics/prestige">
+    Optimize your prestige timing and bonus banking
+  </Card>
+</CardGroup>

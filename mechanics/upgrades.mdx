@@ -1,0 +1,298 @@
+---
+title: Upgrade System
+description: Modules, cost scaling, slots, install mechanics, and planet affinity
+---
+
+## Overview
+
+Upgrades (also called "modules") are the primary source of passive coin production. Each upgrade provides a fixed coins/second rate and can be purchased multiple times with scaling costs.
+
+## Upgrade Catalog
+
+The full catalog is in `src/data/modules.json` with 20 module types across 15 tiers.
+
+### Tier Structure
+
+<AccordionGroup>
+  <Accordion title="Early Game (Tiers 1-3)" icon="seedling">
+    - **Tier 1**: Mining Robot (50 ⬡, 0.5 ⬡/s, no crew, **slot-free**)
+    - **Tier 2**: Drill Mk.I (600 ⬡, 6 ⬡/s), Solar Collector (750 ⬡, 7 ⬡/s)
+    - **Tier 3**: Drill Mk.II (5,000 ⬡, 35 ⬡/s, 1 crew), Cryo Extractor (6,500 ⬡, 42 ⬡/s, 1 crew)
+    
+    Unlocked at 30 ⬡ current coins (progression threshold).
+  </Accordion>
+
+  <Accordion title="Mid Game (Tiers 4-6)" icon="industry">
+    - **Tier 4**: Asteroid Rig (35,000 ⬡, 220 ⬡/s), Magma Pump (42,000 ⬡, 260 ⬡/s)
+    - **Tier 5**: Orbital Station (250,000 ⬡, 1,300 ⬡/s, 2 crew), Gas Siphon (300,000 ⬡, 1,500 ⬡/s, 2 crew)
+    - **Tier 6**: Deep Core Drill (1.8M ⬡, 8,200 ⬡/s, 2 crew), Geo Drill (2.1M ⬡, 9,500 ⬡/s, 2 crew)
+    
+    Requires crew management and slot expansion.
+  </Accordion>
+
+  <Accordion title="Late Game (Tiers 7-10)" icon="rocket">
+    - **Tier 7**: Stellar Harvester (12M ⬡, 52,000 ⬡/s, 3 crew)
+    - **Tier 8**: Quantum Extractor (80M ⬡, 330,000 ⬡/s, 3 crew)
+    - **Tier 9**: Void Crusher (500M ⬡, 1.9M ⬡/s, 4 crew)
+    - **Tier 10**: Nexus Collector (3B ⬡, 12M ⬡/s, 4 crew)
+    
+    High crew requirements, major production boosts.
+  </Accordion>
+
+  <Accordion title="Endgame (Tiers 11-15)" icon="star">
+    - **Tier 11**: Singularity Engine (18B ⬡, 75M ⬡/s, 5 crew)
+    - **Tier 12**: Dark Matter Refinery (120B ⬡, 520M ⬡/s, 5 crew)
+    - **Tier 13**: Stellar Core Reactor (900B ⬡, 4B ⬡/s, 6 crew)
+    - **Tier 14**: Galactic Harvester (7T ⬡, 32B ⬡/s, 6 crew)
+    - **Tier 15**: Infinity Foundry (50T ⬡, 250B ⬡/s, 7 crew)
+    
+    Ultimate endgame structures requiring prestige bonuses and research.
+  </Accordion>
+</AccordionGroup>
+
+## Cost Scaling
+
+Each additional copy of an upgrade costs more:
+
+```
+nextCost = baseCost × 1.19^ownedCount
+```
+
+- **Multiplier**: `1.19` (`costMultiplierPerOwned` in `gameConfig.json:upgrades`)
+- **Example**: Mining Robot base cost 50 ⬡
+  - 1st copy: 50 ⬡
+  - 2nd copy: 60 ⬡ (50 × 1.19¹)
+  - 3rd copy: 71 ⬡ (50 × 1.19²)
+  - 10th copy: 259 ⬡ (50 × 1.19⁹)
+
+### Cost Examples
+
+| Module          | Base Cost | 5th Copy | 10th Copy | 20th Copy |
+|-----------------|-----------|----------|-----------|----------|
+| Mining Robot    | 50        | 102      | 259       | 1,308    |
+| Drill Mk.I      | 600       | 1,224    | 3,110     | 15,695   |
+| Asteroid Rig    | 35,000    | 71,428   | 181,460   | 916,122  |
+| Orbital Station | 250,000   | 510,200  | 1,296,140 | 6,543,730|
+
+<Note>
+Costs grow exponentially. Strategic use of prestige bonuses and research multipliers is essential for late-game progression.
+</Note>
+
+## Planet Affinity
+
+Many modules perform better on specific planet types. Planet type is derived deterministically from the planet's name hash.
+
+### Planet Types
+
+From `modules.json:planetTypes`:
+- **Rocky**: Dense ore deposits (best for drills, mining robots)
+- **Desert**: Sun-exposed, ideal for solar collectors
+- **Ice**: Frozen volatiles (cryo extractors, quantum tech)
+- **Volcanic**: Magma and geothermal (magma pumps, geo drills)
+- **Gas**: Atmospheric resources (gas siphons, orbital stations)
+
+### Affinity Multipliers
+
+Example: **Mining Robot** affinity:
+```json
+"affinity": {
+  "rocky": 2.4,
+  "desert": 0.6,
+  "ice": 0.3,
+  "volcanic": 1.0,
+  "gas": 0.35
+}
+```
+
+- On a **Rocky** planet: 2.4× production (240% of base)
+- On an **Ice** planet: 0.3× production (30% of base)
+
+<Warning>
+Installing a module on the wrong planet type can reduce its production to 25-35% of its potential. Always check the "Best on:" indicator in the upgrade UI!
+</Warning>
+
+### Planet Choice Modal
+
+When you have multiple planets with free slots:
+1. Purchase an upgrade
+2. **Planet choice modal** appears
+3. Shows production estimate per planet (accounting for affinity)
+4. Select the optimal planet
+5. Upgrade installs on the chosen planet
+
+## Upgrade Slots
+
+### Slot System
+
+Each planet has a **limited number of upgrade slots**:
+- **Default**: 6 slots per planet (`defaultBaseSlots: 6`)
+- Each installed upgrade uses **1 slot**
+- Housing modules also use **1 slot each**
+- **Tier 1 upgrades** (Mining Robot) are **slot-free by default**
+
+### Adding Slots
+
+Cost formula (per planet):
+```
+cost = floor(25,000 × maxSlots^1.48)
+```
+
+With **first expansion discount** of 0.82× (6→7 slots only).
+
+From `balance.json`:
+- `addSlotBaseMultiplier: 25000`
+- `addSlotExponent: 1.48`
+- `addSlotFirstExpansionDiscount: 0.82`
+
+| Current Max | Cost for +1 Slot | Note |
+|-------------|------------------|------|
+| 6 → 7       | ~286,000 ⬡       | First expansion (×0.82 discount) |
+| 7 → 8       | ~435,000 ⬡       | |
+| 8 → 9       | ~529,000 ⬡       | |
+| 9 → 10      | ~631,000 ⬡       | |
+
+### Research: Slot-Free Upgrades
+
+Certain research nodes make specific upgrades **slot-free**:
+- **Automation** (row 1, col 3): Drill Mk.I slot-free
+- **Efficiency** (row 2, col 1): Drill Mk.II slot-free
+- **Deep Extraction** (row 2, col 2): Asteroid Rig slot-free
+- **Quantum Mining** (row 3, col 2): Deep Core Drill slot-free
+
+See [Research System](/mechanics/research) for full list.
+
+## Install Duration
+
+After purchase, upgrades "install" for a duration before contributing to production.
+
+### Formula
+
+```
+duration_ms = base × tier^1.4 × (1 + 0.18 × min(8, log10(cost)))
+```
+
+From `gameConfig.json:upgrades`:
+- `installDurationBaseMs: 6000`
+- `installDurationTierExponent: 1.4`
+- `installDurationCostFactor: 0.18`
+- `installDurationLog10Cap: 8`
+
+### Install Times
+
+| Tier | Module            | Base Cost | Duration |
+|------|-------------------|-----------|----------|
+| 1    | Mining Robot      | 60        | ~8s      |
+| 2    | Drill Mk.I        | 1,800     | ~25s     |
+| 3    | Drill Mk.II       | 22,000    | ~49s     |
+| 4    | Asteroid Rig      | 220,000   | ~1m 22s  |
+| 5    | Orbital Station   | 2.5M      | ~2m 03s  |
+| 6    | Deep Core Drill   | 28M       | ~2m 57s  |
+| 7    | Stellar Harvester | 320M      | ~3m 58s  |
+| 8    | Quantum Extractor | 3.5B      | ~5m 00s  |
+| 10   | Nexus Collector   | 550B      | ~6m 08s  |
+
+<Steps>
+  <Step title="Purchase">
+    Spend coins to buy the upgrade. Coins are deducted immediately.
+  </Step>
+  
+  <Step title="Installing">
+    Progress bar shows remaining time. Upgrade does not produce coins yet.
+  </Step>
+  
+  <Step title="Installed">
+    After duration completes, upgrade contributes to production.
+  </Step>
+</Steps>
+
+### Cancel Install
+
+You can cancel an upgrade while it's installing:
+- Coins are **refunded**
+- Slot is freed immediately
+- Handler: `cancelUpgradeInstall()` in `handlersUpgrade.ts`
+
+## Uninstalling Upgrades
+
+Remove an upgrade to free its slot:
+1. Click "Uninstall" on an installed upgrade
+2. Uninstall progress runs (similar duration to install)
+3. After completion: upgrade removed, slot freed, **no refund**
+4. Can also be cancelled before completion
+
+<Warning>
+Uninstalling does **not** refund coins. Only use this to free slots for better upgrades.
+</Warning>
+
+## Crew Requirements
+
+Many upgrades require astronauts to operate:
+
+- **requiredAstronauts**: Number of crew consumed when purchasing
+- Crew are **assigned** to the upgrade (removed from free pool)
+- Uninstalling an upgrade **returns** the crew to the free pool
+- Formula in `crewHelpers.ts:getCrewRequirement()`
+
+### Research: Crew-Free & Crew Reduction
+
+Research can make upgrades require fewer (or zero) crew:
+- **AI Assist** (row 2, col 3): Drill Mk.I crew-free
+- **Neural Boost** (row 3, col 3): Drill Mk.II crew-free
+- **Stellar Harvester** (row 4, col 2): Deep Core Drill crew-free
+- Additional crew reduction nodes throughout tree
+
+See `research.json:modifiers.crewFreeUpgrades` and `crewReduction`.
+
+## Production Calculation
+
+Final production from an upgrade:
+
+```
+production = baseRate × planetAffinityMult × researchMult × setBonusMult × planetBonusMult × crewBonusMult × prestigeMult × eventMult
+```
+
+Where:
+- `baseRate`: Module's `coinsPerSecond` value
+- `planetAffinityMult`: Affinity multiplier for planet type (default 1.0)
+- `researchMult`: Research tree production bonuses
+- `setBonusMult`: Set bonus multipliers (if applicable)
+- `planetBonusMult`: 1 + 0.04 × (extraPlanets - 1)
+- `crewBonusMult`: 1 + 0.015 × astronautCount (+ role bonuses)
+- `prestigeMult`: 1 + prestigeProductionPercent / 100
+- `eventMult`: Active event multipliers (stacking)
+
+Implemented in `productionHelpers.ts:getPlanetEffectiveProduction()`
+
+## Source Code References
+
+<CardGroup cols={2}>
+  <Card title="modules.json" icon="database">
+    Full catalog: costs, production rates, crew requirements, affinity
+    
+    `src/data/modules.json`
+  </Card>
+  
+  <Card title="handlersUpgrade.ts" icon="code">
+    Purchase, install, cancel, uninstall handlers
+    
+    `src/application/handlersUpgrade.ts`
+  </Card>
+  
+  <Card title="planetAffinity.ts" icon="planet">
+    Planet type derivation, affinity multiplier lookup
+    
+    `src/application/planetAffinity.ts`
+  </Card>
+  
+  <Card title="productionHelpers.ts" icon="calculator">
+    Production calculations, planet effective rates
+    
+    `src/application/productionHelpers.ts`
+  </Card>
+</CardGroup>
+
+## Related Systems
+
+- [Crew & Planets](/mechanics/crew-and-planets) - Crew requirements and planet bonuses
+- [Research System](/mechanics/research) - Unlock slot-free and crew-free upgrades
+- [Prestige Mechanics](/mechanics/prestige) - Production multipliers

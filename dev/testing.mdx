@@ -1,0 +1,312 @@
+---
+title: Testing
+description: Comprehensive testing setup with Vitest for unit tests and Playwright for E2E testing
+---
+
+Stellar Miner uses a robust testing setup with both unit tests (Vitest) and end-to-end tests (Playwright) to ensure code quality and catch regressions early.
+
+## Unit Testing with Vitest
+
+Vitest is configured for fast unit tests with coverage reporting.
+
+### Running Tests
+
+<CodeGroup>
+
+```bash npm
+npm test
+```
+
+```bash yarn
+yarn test
+```
+
+</CodeGroup>
+
+### Test Commands
+
+| Command | Description |
+|---------|-------------|
+| `npm test` | Run all unit tests once |
+| `npm run test:watch` | Run tests in watch mode (reruns on file changes) |
+| `npm run test:coverage` | Run tests with coverage report |
+
+### Configuration
+
+Vitest is configured in `vite.config.ts` with the following settings:
+
+```typescript vite.config.ts
+test: {
+  globals: true,
+  environment: 'node',
+  include: ['src/**/*.test.ts'],
+  coverage: {
+    provider: 'v8',
+    reporter: ['text', 'html', 'lcov'],
+    include: ['src/**/*.ts'],
+    exclude: [
+      'src/**/*.test.ts',
+      'src/**/index.ts',
+      'src/main.ts',
+      'src/game.ts',
+      'src/presentation/**',
+      'src/application/handlers*.ts'
+    ],
+    thresholds: {
+      statements: 76,
+      branches: 76,
+      functions: 76,
+      lines: 76
+    }
+  }
+}
+```
+
+### Coverage Thresholds
+
+The project maintains **76% coverage** across all metrics (statements, branches, functions, and lines). Tests that don't meet these thresholds will fail in CI.
+
+<Note>
+Coverage reports are generated in the `coverage/` directory. Open `coverage/index.html` in your browser to view detailed coverage information.
+</Note>
+
+## E2E Testing with Playwright
+
+Playwright tests verify the application works correctly from a user's perspective.
+
+### Running E2E Tests
+
+<CodeGroup>
+
+```bash npm
+npm run test:e2e
+```
+
+```bash yarn
+yarn test:e2e
+```
+
+</CodeGroup>
+
+This command automatically starts the dev server on `http://localhost:5173/` before running tests.
+
+### Configuration
+
+Playwright is configured in `playwright.config.ts`:
+
+```typescript playwright.config.ts
+export default defineConfig({
+  testDir: 'e2e',
+  fullyParallel: true,
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 2 : 0,
+  workers: process.env.CI ? 1 : undefined,
+  reporter: 'html',
+  timeout: 60_000,
+  expect: { timeout: 10_000 },
+  use: {
+    baseURL: 'http://localhost:5173/',
+    trace: 'on-first-retry',
+    headless: true,
+    navigationTimeout: 30_000,
+    actionTimeout: 15_000
+  },
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  webServer: {
+    command: 'npm run dev',
+    url: 'http://localhost:5173/',
+    reuseExistingServer: true,
+    timeout: 120_000
+  }
+});
+```
+
+### Key Features
+
+- **Auto-retry**: Tests retry twice in CI if they fail
+- **Trace on failure**: Playwright captures traces on first retry for debugging
+- **HTML reporter**: View detailed test results after running
+- **Web server integration**: Dev server starts automatically
+
+### Example Test
+
+From `e2e/smoke.spec.ts`:
+
+```typescript e2e/smoke.spec.ts
+import { test, expect } from './base.js';
+
+test('app loads and shows title', async ({ page, gotoApp }) => {
+  await gotoApp();
+  await expect(page.locator('h1')).toContainText('STELLAR MINER');
+});
+
+test('mine zone is clickable and coins update', async ({ page, gotoApp }) => {
+  await gotoApp();
+  const coinsEl = page.locator('#coins-value');
+  const initial = await coinsEl.textContent();
+  await page.locator('#mine-zone').click();
+  await page.locator('#mine-zone').click();
+  await page.waitForTimeout(300);
+  const after = await coinsEl.textContent();
+  expect(after).not.toBe(initial);
+});
+```
+
+## Writing Tests
+
+### Unit Test Guidelines
+
+<Steps>
+
+<Step title="Create test files next to source">
+Place test files alongside the code they test with a `.test.ts` suffix:
+
+```
+src/domain/entities/Player.ts
+src/domain/entities/Player.test.ts
+```
+</Step>
+
+<Step title="Use descriptive test names">
+Write clear test descriptions that explain what's being tested:
+
+```typescript
+test('Player starts with zero coins', () => {
+  const player = new Player();
+  expect(player.coins.value).toBe(0);
+});
+```
+</Step>
+
+<Step title="Test domain logic thoroughly">
+Focus on testing:
+- Domain entities and value objects
+- Business logic in services
+- State management in application layer
+- Save/load functionality
+</Step>
+
+</Steps>
+
+### E2E Test Guidelines
+
+<Steps>
+
+<Step title="Place tests in e2e/ directory">
+All E2E tests live in the `e2e/` directory:
+
+```
+e2e/
+├── base.js          # Test fixtures
+├── smoke.spec.ts    # Smoke tests
+└── regression.spec.ts
+```
+</Step>
+
+<Step title="Test user workflows">
+Focus on complete user journeys:
+- App loads correctly
+- Mining works (click and keyboard)
+- Tab navigation functions
+- Upgrades can be purchased
+- Save/load preserves state
+</Step>
+
+<Step title="Use semantic locators">
+Prefer IDs and semantic selectors over fragile class names:
+
+```typescript
+// Good
+await page.locator('#mine-zone').click();
+await page.locator('button[aria-label="Settings"]').click();
+
+// Avoid
+await page.locator('.btn-primary').click();
+```
+</Step>
+
+</Steps>
+
+## CI Integration
+
+All tests run automatically in GitHub Actions on every push and pull request:
+
+```yaml .github/workflows/ci.yml
+- name: Run tests
+  run: yarn test
+
+- name: Run coverage
+  run: yarn test:coverage
+
+- name: Upload coverage (lcov)
+  uses: actions/upload-artifact@v4
+  with:
+    name: coverage-lcov
+    path: coverage/
+    retention-days: 7
+```
+
+<Note>
+Coverage reports are uploaded as artifacts and retained for 7 days. Download them from the Actions tab to review detailed coverage information.
+</Note>
+
+## Test Coverage Areas
+
+The project has extensive test coverage across:
+
+### Domain Layer
+- Entities: `Player`, `Upgrade`, `Planet`, `GameEvent`, `Artifact`
+- Value Objects: `Coins`, `ProductionRate`, `UpgradeEffect`, `EventEffect`
+- Services: `UpgradeService`, `PrestigeService`, `PlanetService`, `EventService`
+- Events: `CoinsMined`, `UpgradePurchased`, `PrestigeActivated`, `EventTriggered`
+
+### Application Layer
+- State management: `gameState`, `questState`, `observableStore`
+- Handlers: `handlersMine`, `handlersUpgrade`, `handlersPlanet`, `handlersQuest`, `handlersPrestige`
+- Features: `achievements`, `milestones`, `quests`, `research`, `progression`
+- Utilities: `format`, `eventBus`, `strings`, `planetAffinity`
+
+### Infrastructure
+- `SaveLoadService`: Save/load/export/import with version validation
+
+### E2E Tests
+- App initialization and loading
+- Mining mechanics (click and keyboard)
+- Tab navigation and keyboard shortcuts
+- UI element visibility
+
+## Debugging Tests
+
+### Vitest
+
+Run a specific test file:
+
+```bash
+npm test src/domain/entities/Player.test.ts
+```
+
+Run tests matching a pattern:
+
+```bash
+npm test -- --grep "Player"
+```
+
+### Playwright
+
+View test report after running:
+
+```bash
+npx playwright show-report
+```
+
+Run in headed mode (see browser):
+
+```bash
+npx playwright test --headed
+```
+
+Debug a specific test:
+
+```bash
+npx playwright test --debug smoke.spec.ts
+```

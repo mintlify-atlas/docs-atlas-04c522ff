@@ -1,0 +1,302 @@
+---
+title: Crew & Planet Management
+description: Astronaut hiring, planet expeditions, housing, and solar systems
+---
+
+## Astronauts (Crew)
+
+### Hiring Crew
+
+Astronauts provide production bonuses and are required to operate higher-tier upgrades.
+
+**Cost formula**:
+```
+cost = floor(2,500 × 1.2^count)
+```
+
+From `balance.json`:
+- `astronautBaseCost: 2500`
+- `astronautCostGrowth: 1.2`
+
+| Astronaut # | Cost (⬡) | Idle Time @ 100⬡/s |
+|-------------|----------|--------------------|
+| 1st         | 2,500    | 25s                |
+| 2nd         | 3,000    | 30s                |
+| 3rd         | 3,600    | 36s                |
+| 5th         | 5,184    | 52s                |
+| 10th        | 12,884   | 2m 09s             |
+
+### Production Bonus
+
+Each astronaut provides a stacking bonus:
+- **Base**: +1.5% production per astronaut (`astronautProductionBonus: 0.015`)
+- **Roles**: Additional bonuses based on profession
+- **Veterans**: +0.4% per expedition survivor (`veteranProductionBonus: 0.004`)
+
+### Crew Roles
+
+Unlocked through the research tree:
+
+<AccordionGroup>
+  <Accordion title="Miner" icon="pickaxe">
+    - **Bonus**: +1.8% production (`minerProductionBonus: 0.018`)
+    - **Unlock**: Mining Theory research node (row 0)
+    - Specializes in ore extraction and drilling operations
+  </Accordion>
+
+  <Accordion title="Scientist" icon="flask">
+    - **Bonus**: +0.8% production, +1.5% research success per scientist (cap +18%)
+    - **Unlock**: Survey Systems research node (row 1)
+    - Improves research success chance and reduces research duration
+    - Config: `scientistResearchSuccessPerScientist: 0.015`, `scientistResearchSuccessCap: 0.18`
+  </Accordion>
+
+  <Accordion title="Medic" icon="heart">
+    - **Bonus**: +0.8% production, -2% expedition death chance per medic
+    - **Unlock**: Basic Refining research node (row 1)
+    - Reduces crew casualties during expeditions
+    - Config: `expeditionMedicDeathChanceReductionPerMedic: 0.02`
+  </Accordion>
+
+  <Accordion title="Pilot" icon="plane">
+    - **Bonus**: +0.8% production, -8% expedition duration per pilot
+    - **Unlock**: Orbital Engineering research node (row 2)
+    - Speeds up expeditions; **guarantees at least 1 survivor** if any pilots are sent
+    - Config: `pilotExpeditionDurationReductionPerPilot: 0.08`
+  </Accordion>
+
+  <Accordion title="Engineer" icon="wrench">
+    - **Bonus**: +1.2% production (`engineerProductionBonus: 0.012`)
+    - **Unlock**: Efficiency research node (row 2)
+    - Optimizes equipment and installation processes
+  </Accordion>
+</AccordionGroup>
+
+### Crew Capacity
+
+Max astronauts formula:
+```
+maxCrew = maxAstronautsBase × planetCount + totalHousing × 2
+```
+
+From `balance.json`:
+- `maxAstronautsBase: 2` (per planet)
+- `housingAstronautCapacity: 2` (per housing module)
+
+**Examples**:
+- 1 planet, 0 housing: **2 max crew**
+- 2 planets, 0 housing: **4 max crew**
+- 1 planet, 3 housing: **8 max crew** (2 + 3×2)
+
+### Crew Assignment
+
+When you purchase upgrades that require crew:
+- Crew are **removed from the free pool** (`crewAssignedToEquipment`)
+- They are **assigned** to that specific upgrade
+- Uninstalling the upgrade **returns** the crew to the free pool
+- Expeditions also temporarily consume crew (see below)
+
+### Morale System
+
+<Note>
+**Comfortable** (under capacity): +4% production bonus
+
+**Overcrowded** (over capacity): -6% production malus
+</Note>
+
+From `balance.json`:
+- `moraleBonusWhenComfortable: 0.04`
+- `moraleMalusWhenOvercrowded: 0.06`
+
+Overcrowding occurs when total astronauts exceed max capacity. Build housing to expand capacity!
+
+## Planets & Expeditions
+
+### Discovering Planets
+
+**Cost formula**:
+```
+cost = floor(120,000 × (planetCount + 1) × 1.28^planetCount)
+```
+
+From `balance.json`:
+- `newPlanetBaseCost: 120000`
+- `newPlanetCostGrowth: 1.28`
+
+| Planets Owned | Cost for Next | Idle @ 500⬡/s |
+|---------------|---------------|---------------|
+| 0 (start)     | 120,000       | 4 min         |
+| 1             | 307,200       | 10 min        |
+| 2             | 589,824       | 20 min        |
+| 3             | 1,179,648     | 39 min        |
+| 5             | 4,718,592     | 2h 37min      |
+
+**Planet bonus**: Each additional planet provides **+4% production** (`planetProductionBonus: 0.04`)
+
+### Expedition Mechanics
+
+<Steps>
+  <Step title="Prepare Expedition">
+    Select crew composition. Required crew scales with planet count:
+    ```
+    required = min(2 + floor(planetCount / 2), 6)
+    ```
+    
+    | Planets | Required Crew |
+    |---------|---------------|
+    | 0-1     | 2             |
+    | 2-3     | 3             |
+    | 4-5     | 4             |
+    | 6-7     | 5             |
+    | 8+      | 6 (max)       |
+  </Step>
+  
+  <Step title="Launch Expedition">
+    Crew are consumed (removed from free pool). Expedition begins.
+    
+    **Duration formula**:
+    ```
+    duration = 35,000ms + planetCount × 14,000ms
+    ```
+    
+    | Planets | Duration     |
+    |---------|-------------|
+    | 0       | 35s         |
+    | 1       | 49s         |
+    | 2       | 1m 03s      |
+    | 3       | 1m 17s      |
+    | 5       | 1m 45s      |
+  </Step>
+  
+  <Step title="Survival Roll">
+    Each astronaut has an independent **death chance**: 28% base, minimum 6%.
+    
+    - **Medics**: -2% death chance per medic
+    - **Pilots**: Guarantee at least 1 survivor (if any pilots sent)
+    - If **all crew die**: Planet is **not** discovered, coins are lost
+    
+    Config: `expeditionDeathChance: 0.28`, `expeditionMinDeathChance: 0.06`
+  </Step>
+  
+  <Step title="Result">
+    - **Success**: New planet discovered, survivors return as **Veterans** (+0.4% each)
+    - **Failure**: All crew perished, no planet discovered
+  </Step>
+</Steps>
+
+<Warning>
+Expeditions are risky! Always include a **Pilot** to guarantee at least one survivor, or send **Medics** to reduce casualties.
+</Warning>
+
+### Expedition Rewards
+
+On success:
+- **New planet** added to your empire
+- **Research data**: +1 per expedition (`researchDataPerExpeditionSuccess: 1`)
+- **Veterans**: Survivors gain Veteran status (+0.4% production bonus each)
+
+## Housing
+
+Housing modules expand crew capacity.
+
+### Building Housing
+
+Cost formula (per planet):
+```
+cost = floor(12,000 × 1.26^count)
+```
+
+Where `count` = housing already built **on that specific planet**.
+
+From `balance.json`:
+- `housingBaseCost: 12000`
+- `housingCostGrowth: 1.26`
+
+| Housing # (per planet) | Cost (⬡) |
+|------------------------|----------|
+| 1st                    | 12,000   |
+| 2nd                    | 15,120   |
+| 3rd                    | 19,051   |
+| 4th                    | 24,004   |
+| 5th                    | 30,245   |
+
+### Housing Properties
+
+- **Capacity**: +2 crew per housing module (`housingAstronautCapacity: 2`)
+- **Slot usage**: Each housing uses **1 upgrade slot** on its planet
+- **Research bonus**: Some research nodes grant +1 or +2 housing capacity
+
+<Note>
+Housing is built **per planet** but the capacity bonus is **global**. A housing on Planet A increases total crew capacity, allowing more crew across all planets.
+</Note>
+
+## Solar Systems
+
+Planets are organized into solar systems:
+
+- **4 planets per system**
+- System names are procedurally generated (e.g., "Alpha Centauri", "Beta Hydrae")
+- Display format: "PlanetName (System Name)"
+- Implementation in `solarSystems.ts`
+
+### Planet Names
+
+- **First 10 planets**: Names from `balance.planetNames` array (if populated)
+- **Beyond 10**: Procedurally generated from planet ID
+  - Algorithm in `generatePlanetName(planetId)`
+  - Examples: "Kel Drift", "Nova Prime", "Xar Reach"
+
+## Planet Types
+
+Each planet has a deterministic type derived from its name:
+
+**Types**: Rocky, Desert, Ice, Volcanic, Gas
+
+Planet type affects upgrade affinity (see [Upgrade System](/mechanics/upgrades#planet-affinity)).
+
+### Type Distribution
+
+From `planetAffinity.ts:getPlanetType()`:
+```typescript
+export function getPlanetType(planetId: string): PlanetType {
+  const hash = simpleHash(planetId);
+  const types: PlanetType[] = ['rocky', 'desert', 'ice', 'volcanic', 'gas'];
+  return types[hash % types.length];
+}
+```
+
+Deterministic hash ensures planet type is consistent across sessions.
+
+## Source Code References
+
+<CardGroup cols={2}>
+  <Card title="handlersPlanet.ts" icon="code">
+    Expedition launch, planet purchase, housing, slot handlers
+    
+    `src/application/handlersPlanet.ts`
+  </Card>
+  
+  <Card title="crewHelpers.ts" icon="users">
+    Crew calculations, role bonuses, capacity, morale
+    
+    `src/application/crewHelpers.ts`
+  </Card>
+  
+  <Card title="solarSystems.ts" icon="solar-system">
+    Solar system generation, planet naming
+    
+    `src/application/solarSystems.ts`
+  </Card>
+  
+  <Card title="balance.json" icon="scale-balanced">
+    All balance constants: costs, growth rates, bonuses
+    
+    `src/data/balance.json`
+  </Card>
+</CardGroup>
+
+## Related Systems
+
+- [Upgrade System](/mechanics/upgrades) - Crew requirements and slot management
+- [Research System](/mechanics/research) - Unlock crew roles and expedition improvements
+- [Prestige Mechanics](/mechanics/prestige) - Planet bonuses bank permanently

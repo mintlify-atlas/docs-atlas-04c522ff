@@ -1,0 +1,319 @@
+---
+title: Achievements and Milestones
+description: Achievement system and coin milestones in Stellar Miner
+---
+
+## Achievements
+
+Stellar Miner tracks 38 achievements across various gameplay categories. Achievements provide goals and recognition for player progress.
+
+### Achievement Structure
+
+<CodeGroup>
+```typescript achievements.ts:11
+export type Achievement = { id: string; name: string; check: () => boolean; secret?: boolean; flavor?: string };
+```
+</CodeGroup>
+
+Each achievement includes:
+- **id**: Unique identifier
+- **name**: Display name
+- **check**: Function that returns true when unlocked
+- **secret**: Hidden until unlocked (shows "???")
+- **flavor**: Optional flavor text for special achievements
+
+### Achievement Types
+
+Achievements are checked based on various game metrics:
+
+| Type | Description | Example |
+|------|-------------|----------|
+| `totalClicks` | Total clicks across all time | "First steps" (1 click) |
+| `upgradesCount` | Number of owned upgrades | "Automation" (1 upgrade) |
+| `astronautsCount` | Astronauts hired | "Crew recruit" (1 astronaut) |
+| `prestigeLevel` | Prestige level reached | "Rebirth" (prestige 1) |
+| `planetsCount` | Planets discovered | "Multi-world" (3 planets) |
+| `totalCoinsEver` | Lifetime coins earned | "Getting there" (50k coins) |
+| `questStreak` | Quest claim streak | "Quest master" (streak 3) |
+| `questClaimed` | Any quest claimed | "First quest" |
+| `comboMaster` | Max combo multiplier reached | "Combo master" (secret) |
+| `totalSlotsGreaterThan` | Total planet slots | "Expander" (>6 slots) |
+| `researchNodesUnlocked` | Research nodes unlocked | "Researcher" (5 nodes) |
+| `shootingStarClicked` | Clicked shooting star | "Wish upon a star" |
+| `clicksIn10s` | Clicks within 10 seconds | "Rapid fire" (100/10s) |
+
+### Check Functions
+
+Achievements use type-specific check functions built dynamically:
+
+<CodeGroup>
+```typescript achievements.ts:15-55
+function buildCheck(def: AchievementDef): () => boolean {
+  const session = () => getSession();
+  const value = def.value;
+  switch (def.type) {
+    case 'totalClicks':
+      return () => getTotalClicksEver() >= value;
+    case 'upgradesCount':
+      return () => (session()?.player.upgrades.length ?? 0) >= value;
+    case 'astronautsCount':
+      return () => (session()?.player.astronautCount ?? 0) >= value;
+    case 'prestigeLevel':
+      return () => (session()?.player.prestigeLevel ?? 0) >= value;
+    case 'planetsCount':
+      return () => (session()?.player.planets.length ?? 0) >= value;
+    case 'totalCoinsEver':
+      return () => (session()?.player.totalCoinsEver ?? new Decimal(0)).gte(value);
+    case 'questStreak':
+      return () => getQuestStreak() >= value;
+    case 'questClaimed':
+      return () => getQuestLastClaimAt() > 0;
+    case 'comboMaster':
+      return () => typeof localStorage !== 'undefined' && localStorage.getItem(COMBO_MASTER_KEY) === '1';
+    case 'totalSlotsGreaterThan':
+      return () => (session()?.player.planets.reduce((s, p) => s + p.maxUpgrades, 0) ?? 0) > value;
+    case 'researchNodesUnlocked':
+      return () => getUnlockedResearch().length >= value;
+    case 'shootingStarClicked':
+      /* Unlocked only by explicit unlockAchievement in handler when user clicks the star */
+      return () => false;
+    case 'clicksIn10s': {
+      const windowMs = 10_000;
+      return () => {
+        const now = Date.now();
+        const count = getClickTimestamps().filter((t) => now - t <= windowMs).length;
+        return count >= value;
+      };
+    }
+    default:
+      return () => false;
+  }
+}
+```
+</CodeGroup>
+
+### Secret Achievements
+
+Secret achievements remain hidden until unlocked:
+
+- **Combo master**: Reach maximum combo multiplier
+- **Speed run**: Earn 2M coins (early game challenge)
+- **Lab complete**: Unlock all 38 research nodes
+- **Rapid fire**: Click 100 times in 10 seconds
+- **Void walker**: Reach prestige level 25
+
+### Sample Achievements
+
+<CodeGroup>
+```json achievements.json (excerpt)
+[
+  {"id":"first-click","name":"First steps","type":"totalClicks","value":1},
+  {"id":"clicks-100","name":"Clicker","type":"totalClicks","value":100},
+  {"id":"first-upgrade","name":"Automation","type":"upgradesCount","value":1},
+  {"id":"first-astronaut","name":"Crew recruit","type":"astronautsCount","value":1},
+  {"id":"first-prestige","name":"Rebirth","type":"prestigeLevel","value":1,"flavor":"The first step into the void."},
+  {"id":"coins-10m","name":"Millionaire","type":"totalCoinsEver","value":10000000,"flavor":"Your vault could fill a small moon."},
+  {"id":"combo-master","name":"Combo master","type":"comboMaster","value":1,"secret":true},
+  {"id":"shooting-star","name":"Wish upon a star","type":"shootingStarClicked","value":1,"flavor":"Some say the belt answers those who look up."}
+]
+```
+</CodeGroup>
+
+## Achievement Unlocking
+
+### Check and Unlock
+
+Achievements are checked periodically, unlocking at most one per check to avoid notification spam:
+
+<CodeGroup>
+```typescript achievements.ts:105-114
+/** Check and unlock at most one achievement per call, so we never flood with multiple toasts. */
+export function checkAchievements(): void {
+  const unlocked = getUnlockedAchievements();
+  for (const a of ACHIEVEMENTS) {
+    if (unlocked.has(a.id)) continue;
+    if (a.check()) {
+      unlockAchievement(a.id);
+      return;
+    }
+  }
+}
+```
+</CodeGroup>
+
+### Unlock Flow
+
+<CodeGroup>
+```typescript achievements.ts:93-102
+export function unlockAchievement(id: string): void {
+  const set = getUnlockedAchievements();
+  if (set.has(id)) return;
+  set.add(id);
+  if (typeof localStorage !== 'undefined') localStorage.setItem(ACHIEVEMENTS_KEY, JSON.stringify([...set]));
+  const a = ACHIEVEMENTS.find((x) => x.id === id);
+  if (a) getPresentationPort().showAchievementToast(a.name, a.flavor);
+  setTimeout(() => tryShowNarrator(`achievement:${id}`), 1800);
+  checkCodexUnlocks();
+}
+```
+</CodeGroup>
+
+When unlocked:
+1. Achievement saved to localStorage
+2. Toast notification displayed
+3. Narrator dialogue triggered (after 1.8s delay)
+4. Codex entries checked for unlocks
+
+### Storage
+
+Unlocked achievements are stored in localStorage:
+
+<CodeGroup>
+```typescript achievements.ts:82-91
+export function getUnlockedAchievements(): Set<string> {
+  if (typeof localStorage === 'undefined') return new Set();
+  try {
+    const raw = localStorage.getItem(ACHIEVEMENTS_KEY);
+    if (!raw) return new Set();
+    return new Set(JSON.parse(raw) as string[]);
+  } catch {
+    return new Set();
+  }
+}
+```
+</CodeGroup>
+
+Storage key: `stellar-miner-achievements` (from `catalogs.ts:2`)
+
+## Total Clicks Tracking
+
+Clicks are tracked separately for click-based achievements:
+
+<CodeGroup>
+```typescript achievements.ts:65-80
+export function getTotalClicksEver(): number {
+  if (typeof localStorage === 'undefined') return 0;
+  try {
+    return parseInt(localStorage.getItem(TOTAL_CLICKS_KEY) ?? '0', 10) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function incrementTotalClicksEver(): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const n = getTotalClicksEver() + 1;
+    localStorage.setItem(TOTAL_CLICKS_KEY, String(n));
+  } catch {}
+}
+```
+</CodeGroup>
+
+Storage key: `stellar-miner-total-clicks` (from `catalogs.ts:2`)
+
+## Milestones
+
+Milestones are coin thresholds that trigger celebratory toasts. Unlike achievements, they're purely informational.
+
+### Milestone Configuration
+
+Milestones are defined in `gameConfig.milestones` (see `catalogs.ts:327`):
+
+<CodeGroup>
+```typescript catalogs.ts:327
+export const MILESTONES = gameConfig.milestones;
+```
+</CodeGroup>
+
+Common thresholds: 500, 5K, 25K, 100K, 500K, 1M, 10M, 100M, 1B, etc.
+
+### Milestone Checking
+
+<CodeGroup>
+```typescript milestones.ts:43-58
+/** At most one coin narrator + one milestone toast per call to avoid notification flood. */
+export function checkAndShowMilestones(): void {
+  const session = getSession();
+  if (!session) return;
+  const total = toDecimal(session.player.totalCoinsEver);
+  for (const { threshold, trigger } of COIN_NARRATOR_ORDER) {
+    if (total.gte(threshold) && tryShowNarrator(trigger)) break;
+  }
+  const reached = getReachedMilestones();
+  for (const m of MILESTONES) {
+    if (total.gte(m) && !reached.includes(m)) {
+      markMilestoneReached(m);
+      getPresentationPort().showMilestoneToast(m);
+      break;
+    }
+  }
+}
+```
+</CodeGroup>
+
+### Narrator Integration
+
+Special coin milestones trigger narrator dialogue:
+
+<CodeGroup>
+```typescript milestones.ts:26-40
+const COINS_25K = 25_000;
+const COINS_100K = 100_000;
+const COINS_500K = 500_000;
+const COINS_1M = 1_000_000;
+const COINS_10M = 10_000_000;
+const COINS_1B = 1_000_000_000;
+
+const COIN_NARRATOR_ORDER: { threshold: number; trigger: string }[] = [
+  { threshold: COINS_25K, trigger: 'coins_25k' },
+  { threshold: COINS_100K, trigger: 'coins_100k' },
+  { threshold: COINS_500K, trigger: 'coins_500k' },
+  { threshold: COINS_1M, trigger: 'coins_1m' },
+  { threshold: COINS_10M, trigger: 'coins_10m' },
+  { threshold: COINS_1B, trigger: 'coins_1b' },
+];
+```
+</CodeGroup>
+
+### Milestone Storage
+
+<CodeGroup>
+```typescript milestones.ts:7-24
+export function getReachedMilestones(): number[] {
+  if (typeof localStorage === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(MILESTONES_STORAGE_KEY);
+    if (!raw) return [];
+    return JSON.parse(raw) as number[];
+  } catch {
+    return [];
+  }
+}
+
+export function markMilestoneReached(value: number): void {
+  const reached = getReachedMilestones();
+  if (reached.includes(value)) return;
+  reached.push(value);
+  reached.sort((a, b) => a - b);
+  if (typeof localStorage !== 'undefined') localStorage.setItem(MILESTONES_STORAGE_KEY, JSON.stringify(reached));
+}
+```
+</CodeGroup>
+
+Storage key: `stellar-miner-milestones` (from `catalogs.ts:2`)
+
+<Note>
+Milestones are based on **totalCoinsEver**, while progression unlocks use **current coins** (wallet balance).
+</Note>
+
+## UI Integration
+
+- **Achievements Modal**: Accessed via trophy icon in header, shows all achievements (unlocked and locked)
+- **Toast Notifications**: Appear when achievements unlock or milestones are reached
+- **Narrator**: Special achievements and milestones trigger story dialogue
+- **Codex**: Some achievements unlock codex entries
+
+<Tip>
+Secret achievements add replay value and encourage experimentation with different strategies.
+</Tip>

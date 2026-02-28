@@ -1,0 +1,320 @@
+---
+title: Domain Services
+description: Domain logic that operates on entities and aggregates in Stellar Miner
+---
+
+Domain services encapsulate business logic that doesn't naturally belong to a single entity or value object. They orchestrate operations across multiple entities and enforce game rules.
+
+## UpgradeService
+
+Handles purchasing, installing, and removing upgrades on planets.
+
+### Purchase Upgrade
+
+The `purchaseUpgrade` method validates affordability, finds a planet with a free slot, deducts coins, and either installs the upgrade instantly or queues it for installation.
+
+```typescript src/domain/services/UpgradeService.ts
+purchaseUpgrade(
+  player: Player,
+  upgrade: Upgrade,
+  targetPlanet?: Planet | null,
+  productionMultiplier: number = 1,
+  hasFreeSlot?: (planet: Planet) => boolean,
+  installDurationMs: number = 0,
+  nowMs: number = 0
+): DomainEvent | null {
+  if (!player.coins.gte(upgrade.cost)) return null;
+  if (targetPlanet != null && !player.planets.includes(targetPlanet)) return null;
+  const slotCheck = hasFreeSlot ?? ((p: Planet) => p.hasFreeSlot());
+  let planet: Planet | null;
+  if (targetPlanet != null && player.planets.includes(targetPlanet)) {
+    planet = upgrade.usesSlot ? (slotCheck(targetPlanet) ? targetPlanet : null) : targetPlanet;
+  } else {
+    planet = upgrade.usesSlot ? (player.planets.find((p) => slotCheck(p)) ?? null) : (player.planets[0] ?? null);
+  }
+  if (!planet) return null;
+  player.spendCoins(upgrade.cost);
+  const rate = upgrade.effect.coinsPerSecond.mul(productionMultiplier);
+  if (installDurationMs > 0 && nowMs >= 0) {
+    const sameType = planet.installingUpgrades.filter((i) => i.upgrade.id === upgrade.id);
+    const lastEndsAt =
+      sameType.length > 0 ? Math.max(...sameType.map((i) => i.endsAt)) : 0;
+    const startAt = Math.max(nowMs, lastEndsAt);
+    const endsAt = startAt + installDurationMs;
+    planet.addInstallingUpgrade(upgrade, startAt, endsAt, rate);
+  } else {
+    planet.addUpgrade(upgrade);
+    player.setProductionRate(player.productionRate.add(rate));
+  }
+  return createUpgradePurchased(player.id, upgrade.id);
+}
+```
+
+<ParamField path="player" type="Player">
+  The player purchasing the upgrade
+</ParamField>
+
+<ParamField path="upgrade" type="Upgrade">
+  The upgrade to purchase
+</ParamField>
+
+<ParamField path="targetPlanet" type="Planet | null" default="null">
+  If provided, the upgrade will be placed on this planet (must have a free slot)
+</ParamField>
+
+<ParamField path="productionMultiplier" type="number" default="1">
+  Optional planet-type affinity multiplier (e.g. 1.25 for Rocky planet with Rocky upgrade)
+</ParamField>
+
+<ParamField path="hasFreeSlot" type="(planet: Planet) => boolean">
+  Optional predicate to check effective slots (e.g. when research grants slot-free upgrades)
+</ParamField>
+
+<ParamField path="installDurationMs" type="number" default="0">
+  If > 0, the upgrade installs over time (research unlock)
+</ParamField>
+
+<ParamField path="nowMs" type="number" default="0">
+  Current timestamp for installation scheduling
+</ParamField>
+
+### Uninstall Upgrade
+
+Removes an installed upgrade from a planet and subtracts its production:
+
+```typescript src/domain/services/UpgradeService.ts
+uninstallUpgrade(
+  player: Player,
+  planet: Planet,
+  upgradeId: string,
+  productionMultiplier: number = 1
+): Upgrade | null {
+  if (!player.planets.includes(planet)) return null;
+  const removed = planet.removeUpgrade(upgradeId);
+  if (!removed) return null;
+  const rate = removed.effect.coinsPerSecond.mul(productionMultiplier);
+  player.setProductionRate(player.productionRate.subtract(rate));
+  return removed;
+}
+```
+
+### Timed Uninstall
+
+Schedules an upgrade for removal (it continues producing until the timer ends):
+
+```typescript src/domain/services/UpgradeService.ts
+startUninstallUpgrade(
+  player: Player,
+  planet: Planet,
+  upgradeId: string,
+  _productionMultiplier: number = 1,
+  nowMs: number,
+  durationMs: number
+): boolean {
+  if (!player.planets.includes(planet)) return false;
+  if (!planet.upgrades.some((u) => u.id === upgradeId)) return false;
+  planet.addUninstallingUpgrade(upgradeId, nowMs, nowMs + durationMs);
+  return true;
+}
+```
+
+---
+
+## PlanetService
+
+Handles planet discovery (expeditions), slot expansion, and housing construction.
+
+### Expedition System
+
+Expeditions are the core mechanic for discovering new planets. They require coins and crew, with a risk of astronaut death.
+
+#### Start Expedition
+
+```typescript src/domain/services/PlanetService.ts
+startExpedition(
+  player: Player,
+  compositionOrDefault?: ExpeditionComposition | null,
+  tierId: ExpeditionTierId = 'medium',
+  typeId: ExpeditionTypeId = 'scout'
+): { started: true; composition: ExpeditionComposition; tierId: ExpeditionTierId; typeId: ExpeditionTypeId } | { started: false } {
+  const cost = this.getExpeditionCost(player, typeId);
+  const required = this.getExpeditionAstronautsRequired(player);
+  const composition =
+    compositionOrDefault && CREW_ROLES.reduce((s, r) => s + (compositionOrDefault[r] ?? 0), 0) === required
+      ? { ...compositionOrDefault }
+      : defaultComposition(player, required);
+  if (!player.coins.gte(cost) || !player.spendCrewByComposition(composition)) {
+    return { started: false };
+  }
+  player.spendCoins(cost);
+  return { started: true, composition: { ...composition }, tierId, typeId };
+}
+```
+
+<ParamField path="tierId" type="'small' | 'medium' | 'large'">
+  Expedition tier (affects death chance and rewards)
+</ParamField>
+
+<ParamField path="typeId" type="'scout' | 'mining' | 'rescue'">
+  - **scout**: Discover a new planet (survivors become veterans)
+  - **mining**: Earn coins based on production and duration
+  - **rescue**: Rescue stranded crew
+</ParamField>
+
+#### Complete Expedition
+
+```typescript src/domain/services/PlanetService.ts
+completeExpedition(
+  player: Player,
+  composition: ExpeditionComposition,
+  tierId: ExpeditionTierId = 'medium',
+  roll: () => number = Math.random,
+  researchDeathChancePercent: number = 0,
+  getDiscoveryFlavor?: (planetName: string) => string,
+  typeId: ExpeditionTypeId = 'scout',
+  durationMs: number = 0
+): ExpeditionOutcome {
+  const totalSent = CREW_ROLES.reduce((s, r) => s + (composition[r] ?? 0), 0);
+  const medicCount = composition.medic ?? 0;
+  const deathChance = getExpeditionDeathChanceWithMedics(medicCount, tierId, researchDeathChancePercent, typeId);
+  let deaths = 0;
+  for (let i = 0; i < totalSent; i++) {
+    if (roll() < deathChance) deaths++;
+  }
+  const survivors = totalSent - deaths;
+  const success = survivors >= 1;
+
+  if (success && typeId === 'scout') {
+    const id = `planet-${player.planets.length + 1}`;
+    const name = generatePlanetName(id);
+    const discoveryFlavor = getDiscoveryFlavor?.(name);
+    const planet = PlanetEntity.create(id, name, undefined, discoveryFlavor);
+    const tier = getExpeditionTier(tierId);
+    if (tier?.extraSlot) planet.addSlot();
+    player.addPlanet(planet);
+    player.addVeterans(survivors);
+    return { success: true, totalSent, survivors, deaths, planetName: name };
+  }
+
+  if (success && typeId === 'mining') {
+    player.addAstronauts(survivors, 'astronaut');
+    const minerCount = composition.miner ?? 0;
+    const coins = getMiningExpeditionCoins(
+      player.effectiveProductionRate,
+      durationMs > 0 ? durationMs : 60000,
+      tierId,
+      minerCount
+    );
+    player.addCoins(coins);
+    return { success: true, totalSent, survivors, deaths, coinsEarned: coins };
+  }
+
+  if (success && typeId === 'rescue') {
+    player.addAstronauts(survivors, 'astronaut');
+    const rescued = getRescueCrewCount(roll, tierId);
+    return { success: true, totalSent, survivors, deaths, rescuedCrew: rescued };
+  }
+
+  return { success: false, totalSent, survivors: 0, deaths: totalSent, planetName: undefined };
+}
+```
+
+### Slot Expansion
+
+Add one slot to a planet at scaling cost:
+
+```typescript src/domain/services/PlanetService.ts
+getAddSlotCost(planet: Planet) {
+  return getAddSlotCost(planet.maxUpgrades);
+}
+
+addSlot(player: Player, planet: Planet): boolean {
+  if (!this.canAddSlot(player, planet)) return false;
+  player.spendCoins(this.getAddSlotCost(planet));
+  planet.addSlot();
+  return true;
+}
+```
+
+Slot cost formula: `25,000 × slots^1.48` (first expansion ×0.82)
+
+### Housing Construction
+
+Build housing modules to increase crew capacity:
+
+```typescript src/domain/services/PlanetService.ts
+getHousingCost(planet: Planet) {
+  return getHousingCost(planet.housingCount);
+}
+
+buildHousing(player: Player, planet: Planet, hasFreeSlot?: (p: Planet) => boolean): boolean {
+  if (!this.canBuildHousing(player, planet, hasFreeSlot)) return false;
+  player.spendCoins(this.getHousingCost(planet));
+  planet.addHousing(!!hasFreeSlot);
+  return true;
+}
+```
+
+Housing cost: `12,000 × 1.26^count` (per planet). Each housing adds +2 crew capacity.
+
+---
+
+## PrestigeService
+
+Handles prestige activation (resets the run, grants permanent bonuses).
+
+```typescript src/domain/services/PrestigeService.ts
+export class PrestigeService {
+  activatePrestige(player: Player): DomainEvent {
+    const newLevel = player.prestigeLevel + 1;
+    return createPrestigeActivated(player.id, newLevel);
+  }
+}
+```
+
+The service only emits a domain event. The application layer handles the reset logic:
+
+1. Calculate bonuses to bank (planets, research nodes)
+2. Call `Player.createAfterPrestige(oldPlayer, planetsAtPrestige, researchNodesAtPrestige, runModifiers)`
+3. Emit domain event
+4. Update UI
+
+Prestige bonuses:
+- **Base**: +7% production per level
+- **Planet bonus**: +1% production per planet discovered at prestige (permanent)
+- **Research bonus**: +0.5% production per research node at prestige (permanent)
+- **Click bonus**: +4% click reward per level (from Prestige 2 onward)
+
+---
+
+## EventService
+
+Triggers random events that apply production multipliers.
+
+```typescript src/domain/services/EventService.ts
+export class EventService {
+  triggerEvent(gameEvent: GameEvent): ReturnType<typeof createEventTriggered> {
+    return createEventTriggered(gameEvent.id, gameEvent.name);
+  }
+}
+```
+
+The service emits a domain event. The application layer:
+
+1. Picks a random event from the catalog (positive only until 4+ events triggered)
+2. Calls `EventService.triggerEvent(event)`
+3. Adds the event to `activeEvents` with an end time
+4. Removes expired events each game loop tick
+5. Multiplies production by active event multipliers
+
+Event examples:
+- **Solar Flare**: ×2 production for 30s
+- **Meteor Shower**: ×0.5 production for 20s (negative event)
+
+---
+
+## Related
+
+- [Domain Entities](/architecture/entities) - Entities operated on by services
+- [Aggregates and Value Objects](/architecture/aggregates) - Clusters and immutable values
+- [Architecture Overview](/architecture/ddd-structure) - Full DDD structure

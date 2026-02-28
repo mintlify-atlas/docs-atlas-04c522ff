@@ -1,0 +1,322 @@
+---
+title: Aggregates and Value Objects
+description: Aggregate roots and immutable value objects in Stellar Miner's domain model
+---
+
+Aggregates are clusters of domain objects treated as a single unit, with one entity as the aggregate root. Value objects are immutable, defined entirely by their attributes.
+
+## Aggregates
+
+### GameSession
+
+The main aggregate root that holds the entire game state.
+
+<ParamField path="id" type="string">
+  Unique session identifier
+</ParamField>
+
+<ParamField path="player" type="Player">
+  The player entity (aggregate root for player-specific state)
+</ParamField>
+
+<ParamField path="activeEvents" type="GameEvent[]">
+  Currently active random events (with end times in application layer)
+</ParamField>
+
+```typescript src/domain/aggregates/GameSession.ts
+export class GameSession {
+  constructor(
+    public readonly id: string,
+    public readonly player: Player,
+    public readonly activeEvents: GameEvent[] = []
+  ) {}
+}
+```
+
+The `GameSession` is serialized to localStorage every 3 seconds. The application layer maintains additional state:
+
+- `activeEventInstances`: Events with end times
+- `nextEventAt`: Timestamp for next random event
+- `questState`: Current quest and streak
+- `researchState`: Unlocked research nodes
+- `settingsState`: User preferences
+
+### Player as Aggregate Root
+
+The `Player` entity is also an aggregate root, encapsulating:
+
+- **Planets**: Each with upgrades (installed, installing, uninstalling) and housing
+- **Crew**: By role (astronaut, miner, scientist, pilot, medic, engineer) and assigned to equipment
+- **Veterans**: Expedition survivors (production bonus)
+- **Artifacts**: Special items (future feature)
+- **Coins and production**: Wallet and base production rate
+- **Prestige bonuses**: Permanent bonuses banked from previous runs
+
+Invariant: The player ensures crew is always non-negative, coins cannot go below zero, and production rate is calculated consistently.
+
+---
+
+## Value Objects
+
+Value objects are immutable and defined by their attributes. Two value objects with the same attributes are considered equal.
+
+### Coins
+
+In-game currency with support for unbounded values (using `Decimal` from break_infinity.js).
+
+```typescript src/domain/value-objects/Coins.ts
+export class Coins {
+  public readonly value: Decimal;
+
+  constructor(source: DecimalSource) {
+    if (typeof source === 'number' && !Number.isFinite(source)) {
+      throw new Error('Coins must be a non-negative finite number');
+    }
+    const value = toDecimal(source);
+    if (value.lt(0)) {
+      throw new Error('Coins must be a non-negative number');
+    }
+    this.value = value;
+  }
+
+  static from(source: DecimalSource): Coins {
+    return new Coins(source);
+  }
+
+  add(amount: DecimalSource): Coins {
+    return new Coins(this.value.add(amount));
+  }
+
+  subtract(amount: DecimalSource): Coins {
+    const next = this.value.sub(amount);
+    if (next.lt(-1e-6)) throw new Error('Insufficient coins');
+    return new Coins(next.lt(0) ? new Decimal(0) : next);
+  }
+
+  gte(other: Coins | DecimalSource): boolean {
+    const v = other instanceof Coins ? other.value : toDecimal(other);
+    return this.value.gte(v.minus(1e-6));
+  }
+
+  toNumber(): number {
+    const n = this.value.toNumber();
+    return Number.isFinite(n) ? n : Number.MAX_VALUE;
+  }
+}
+```
+
+<ParamField path="value" type="Decimal">
+  The amount (supports numbers larger than JavaScript's MAX_SAFE_INTEGER)
+</ParamField>
+
+**Methods:**
+- `add(amount)`: Returns a new `Coins` with the amount added
+- `subtract(amount)`: Returns a new `Coins` with the amount subtracted (throws if insufficient)
+- `gte(other)`: Returns true if this value is greater than or equal to the other
+- `toNumber()`: Safe conversion to number (capped at MAX_VALUE)
+
+---
+
+### ProductionRate
+
+Coins per second production rate.
+
+```typescript src/domain/value-objects/ProductionRate.ts
+export class ProductionRate {
+  public readonly value: Decimal;
+
+  constructor(source: DecimalSource) {
+    if (typeof source === 'number' && !Number.isFinite(source)) {
+      throw new Error('ProductionRate must be a non-negative finite number');
+    }
+    const value = toDecimal(source);
+    if (value.lt(0)) {
+      throw new Error('ProductionRate must be a non-negative number');
+    }
+    this.value = value;
+  }
+
+  static from(source: DecimalSource): ProductionRate {
+    return new ProductionRate(source);
+  }
+
+  add(rate: DecimalSource): ProductionRate {
+    return new ProductionRate(this.value.add(rate));
+  }
+
+  subtract(rate: DecimalSource): ProductionRate {
+    return new ProductionRate(this.value.sub(toDecimal(rate)));
+  }
+
+  applyMultiplier(multiplier: number): ProductionRate {
+    return new ProductionRate(this.value.mul(multiplier));
+  }
+
+  toNumber(): number {
+    const n = this.value.toNumber();
+    return Number.isFinite(n) ? n : Number.MAX_VALUE;
+  }
+}
+```
+
+<ParamField path="value" type="Decimal">
+  Coins per second (base rate before multipliers)
+</ParamField>
+
+**Methods:**
+- `add(rate)`: Returns a new `ProductionRate` with the rate added
+- `subtract(rate)`: Returns a new `ProductionRate` with the rate subtracted
+- `applyMultiplier(multiplier)`: Returns a new `ProductionRate` scaled by multiplier
+
+---
+
+### UpgradeEffect
+
+The effect of an upgrade (production bonus).
+
+```typescript src/domain/value-objects/UpgradeEffect.ts
+export class UpgradeEffect {
+  public readonly coinsPerSecond: Decimal;
+
+  constructor(source: DecimalSource) {
+    if (typeof source === 'number' && !Number.isFinite(source)) {
+      throw new Error('UpgradeEffect.coinsPerSecond must be finite');
+    }
+    const value = toDecimal(source);
+    if (value.lt(0)) {
+      throw new Error('UpgradeEffect.coinsPerSecond must be non-negative');
+    }
+    this.coinsPerSecond = value;
+  }
+}
+```
+
+<ParamField path="coinsPerSecond" type="Decimal">
+  Production rate added when this upgrade is installed
+</ParamField>
+
+Upgrades with planet-type affinity apply a multiplier (e.g. ×1.25 for Rocky upgrade on Rocky planet) when calculating the effective rate.
+
+---
+
+### EventEffect
+
+The effect of a random event or choice.
+
+```typescript src/domain/value-objects/EventEffect.ts
+export class EventEffect {
+  constructor(
+    public readonly multiplier: number,
+    public readonly durationMs: number
+  ) {
+    if (!Number.isFinite(multiplier) || !Number.isFinite(durationMs) || durationMs < 0) {
+      throw new Error('EventEffect multiplier must be finite, durationMs non-negative');
+    }
+  }
+}
+```
+
+<ParamField path="multiplier" type="number">
+  Production multiplier (e.g. 2 for ×2, 0.5 for ×0.5)
+</ParamField>
+
+<ParamField path="durationMs" type="number">
+  Duration in milliseconds
+</ParamField>
+
+Multiple active events stack multiplicatively: if two events are active with ×2 and ×1.5, the total multiplier is ×3.
+
+---
+
+### EventChoice
+
+One option in a choice event (e.g. "Risk 1 astronaut for ×2 production").
+
+```typescript src/domain/value-objects/EventChoice.ts
+export class EventChoice {
+  constructor(
+    public readonly id: string,
+    public readonly labelKey: string,
+    public readonly effect: EventEffect,
+    public readonly costAstronauts: number = 0,
+    public readonly costCoins: number = 0,
+    public readonly costUpgrade: number = 0,
+    public readonly successChance: number | undefined = undefined,
+    public readonly failureEffect: EventEffect | undefined = undefined
+  ) {
+    if (costAstronauts < 0 || costCoins < 0 || costUpgrade < 0)
+      throw new Error('EventChoice costs must be non-negative');
+    if (successChance != null && (successChance <= 0 || successChance > 1))
+      throw new Error('EventChoice successChance must be in (0, 1]');
+  }
+}
+```
+
+<ParamField path="id" type="string">
+  Unique choice identifier
+</ParamField>
+
+<ParamField path="labelKey" type="string">
+  i18n key for button label
+</ParamField>
+
+<ParamField path="effect" type="EventEffect">
+  Effect applied when the choice succeeds
+</ParamField>
+
+<ParamField path="costAstronauts" type="number" default="0">
+  Astronauts spent from free pool
+</ParamField>
+
+<ParamField path="costCoins" type="number" default="0">
+  Coins spent
+</ParamField>
+
+<ParamField path="costUpgrade" type="number" default="0">
+  Installed upgrades sacrificed (no refund)
+</ParamField>
+
+<ParamField path="successChance" type="number | undefined">
+  If set, a random roll is made: below this threshold = success, else failure
+</ParamField>
+
+<ParamField path="failureEffect" type="EventEffect | undefined">
+  Effect applied when the roll fails (if undefined, failure = no effect)
+</ParamField>
+
+---
+
+## Immutability Pattern
+
+All value objects are immutable. Operations return new instances:
+
+```typescript
+const coins = Coins.from(100);
+const moreCoins = coins.add(50); // returns new Coins(150)
+console.log(coins.value.toNumber()); // still 100
+console.log(moreCoins.value.toNumber()); // 150
+```
+
+This makes reasoning about state changes easier and prevents accidental mutations.
+
+---
+
+## BigNumber Support
+
+All value objects involving currency or production use `Decimal` from `break_infinity.js` to support values beyond JavaScript's `Number.MAX_SAFE_INTEGER`:
+
+```typescript
+const hugeCost = Coins.from("1e308");
+const stillHuge = hugeCost.add("5e307");
+console.log(stillHuge.value.toString()); // "1.5e308"
+```
+
+The `toNumber()` method safely converts to a finite number for UI animations, capping at `Number.MAX_VALUE`.
+
+---
+
+## Related
+
+- [Domain Entities](/architecture/entities) - Objects with identity and lifecycle
+- [Domain Services](/architecture/services) - Business logic operating on entities and aggregates
+- [Architecture Overview](/architecture/ddd-structure) - Full DDD structure

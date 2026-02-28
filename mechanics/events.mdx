@@ -1,0 +1,287 @@
+---
+title: Random Events
+description: Dynamic events that multiply production, trigger mechanics, and add variety
+---
+
+## Overview
+
+Random events are temporary multipliers that affect your production rate. Events trigger automatically at intervals and can be positive (boost production) or negative (reduce production).
+
+## Event Triggering
+
+### Timing
+
+Events trigger on a randomized schedule:
+
+```
+eventInterval = ~300,000ms (5 minutes) ± random variance
+minimum delay between events = 120,000ms (2 minutes)
+```
+
+From `gameConfig.json:timing`:
+- `eventIntervalMs: 300000` (~5 min average)
+- `minEventDelayMs: 120000` (2 min minimum)
+- `firstEventDelayMs: 60000` (first event after unlock is sooner, ~1 min)
+
+<Note>
+The first event after unlocking the Events feature triggers **faster** (60 seconds) to introduce the mechanic to players.
+</Note>
+
+### Unlock Threshold
+
+Events unlock at the same progression threshold as Planets:
+
+- **120,000 coins** (current wallet)
+- From `progression.json:planets-events`
+
+## Event Pool Rules
+
+### Positive-Only Start
+
+For the first N events in a run, **only positive events** can trigger:
+
+- **N = 4** (`negativeUnlockAfterTriggers` in `gameConfig.json:events`)
+- After 4 events have triggered, **negative events** enter the pool
+
+This ensures new runs have a grace period before facing production penalties.
+
+### Event Selection
+
+When an event triggers:
+1. Filter catalog by type (positive or negative, based on unlock state)
+2. Randomly select one event from the available pool
+3. Apply its multiplier and duration
+4. Multiple events can stack (multipliers multiply)
+
+## Event Catalog
+
+Full catalog in `src/data/events.json` with 36+ unique events.
+
+### Positive Events
+
+<AccordionGroup>
+  <Accordion title="High-Impact Short Duration" icon="fire">
+    **Meteor Storm** (×2.0, 35s)
+    - "The belt rains ore; your rigs work overtime."
+    
+    **Rich Vein** (×2.5, 25s)
+    - Massive but brief production spike
+    
+    **Lucky Strike** (×2.8, 18s)
+    - Highest positive multiplier, shortest duration
+    
+    **Ore Storm** (×2.2, 22s)
+    - Heavy ore concentration event
+  </Accordion>
+
+  <Accordion title="Moderate Long Duration" icon="chart-line">
+    **Solar Flare** (×1.5, 50s)
+    - "Charged particles boost reactor output."
+    
+    **Void Bonus** (×1.25, 70s)
+    - Sustained moderate boost
+    
+    **Solar Wind** (×1.12, 100s)
+    - Long-duration minor boost
+    
+    **Nebula Bloom** (×1.18, 80s)
+    - Extended productivity increase
+  </Accordion>
+
+  <Accordion title="Balanced" icon="scale-balanced">
+    **Asteroid Rush** (×1.75, 30s)
+    
+    **Mining Bonanza** (×1.6, 40s)
+    
+    **Plasma Surge** (×1.9, 28s)
+    
+    **Gravity Well** (×1.4, 38s)
+    
+    **Crystal Shower** (×1.85, 26s)
+  </Accordion>
+</AccordionGroup>
+
+### Negative Events
+
+Negative events have multipliers **< 1.0** (reduce production):
+
+<AccordionGroup>
+  <Accordion title="Severe Penalties" icon="triangle-exclamation">
+    **Solar Eclipse** (×0.48, 40s)
+    - Solar power loss, severe impact
+    
+    **Electromagnetic Pulse** (×0.45, 35s)
+    - Equipment disruption
+    
+    **Gravity Fluctuation** (×0.5, 42s)
+    - Orbital stability issues
+    
+    **Coronal Mass Ejection** (×0.5, 45s)
+    - Radiation storm, prolonged impact
+  </Accordion>
+
+  <Accordion title="Moderate Penalties" icon="exclamation">
+    **Dust Storm** (×0.58, 32s)
+    - Equipment clogging
+    
+    **Equipment Malfunction** (×0.52, 35s)
+    - Mechanical failures
+    
+    **Ion Storm** (×0.55, 38s)
+    - Electronic interference
+    
+    **Coolant Leak** (×0.54, 36s)
+    - Temperature regulation failure
+  </Accordion>
+
+  <Accordion title="Minor Penalties" icon="minus">
+    **Power Drain** (×0.62, 45s)
+    
+    **Communications Blackout** (×0.68, 25s)
+    
+    **Sensor Glitch** (×0.72, 20s)
+    
+    **Heat Wave** (×0.63, 33s)
+  </Accordion>
+</AccordionGroup>
+
+## Event Effects
+
+### Production Multiplier
+
+Active events multiply your **effective production rate**:
+
+```
+finalProduction = baseProduction × event1Mult × event2Mult × ... × eventNMult
+```
+
+Multiple simultaneous events **stack multiplicatively**.
+
+Example:
+- Base production: 1,000 ⬡/s
+- Meteor Storm active (×2.0)
+- Solar Flare active (×1.5)
+- Final: 1,000 × 2.0 × 1.5 = **3,000 ⬡/s**
+
+### Duration
+
+Each event has a fixed `durationMs` from `events.json`:
+
+Range: 18,000ms (18s) to 100,000ms (100s)
+
+<Warning>
+Event multipliers apply **only to passive production**, not click rewards. Plan your clicks around positive events for maximum efficiency!
+</Warning>
+
+## Event State Management
+
+From `gameState.ts:activeEventsStore`:
+
+```typescript
+interface ActiveEventInstance {
+  id: string;           // Event ID from catalog
+  name: string;         // Display name
+  effect: EventEffect;  // { multiplier: number, durationMs: number }
+  startedAt: number;    // Timestamp (ms)
+}
+```
+
+### Expiration
+
+The game loop checks active events each frame:
+```typescript
+if (now > instance.startedAt + instance.effect.durationMs) {
+  // Remove expired event
+}
+```
+
+Implemented in `game.ts` main loop.
+
+## Event UI
+
+### Event Badges
+
+Active events display as badges in the UI:
+- **Name**: Event name
+- **Multiplier**: "×2.0" or "×0.58" (color-coded)
+  - Green: positive (≥ 1.0)
+  - Red: negative (< 1.0)
+- **Timer**: Optional countdown (remaining time)
+
+### Event Log
+
+A brief toast notification appears when events trigger:
+- Positive events: Green toast with flavor text
+- Negative events: Red/orange toast with warning
+
+## Event Choice Mechanic
+
+A planned feature (partially implemented):
+
+- **Choice Chance**: 15% (`choiceChance: 0.15` in `gameConfig.json:events`)
+- When an event triggers, player may get a **choice** between 2-3 options
+- Trade-offs: higher multiplier vs shorter duration, risk vs reward
+
+Implemented in `handlersEventChoice.ts` (feature flag controlled).
+
+## Source Code References
+
+<CardGroup cols={2}>
+  <Card title="events.json" icon="database">
+    Full event catalog: multipliers, durations, types, flavor text
+    
+    `src/data/events.json`
+  </Card>
+  
+  <Card title="EventService.ts" icon="code">
+    Domain service for event triggering and state management
+    
+    `src/domain/services/EventService.ts`
+  </Card>
+  
+  <Card title="gameState.ts" icon="state">
+    Active event instances, next event time, event multiplier calculation
+    
+    `src/application/gameState.ts:getEventMultiplier()`
+  </Card>
+  
+  <Card title="game.ts" icon="loop">
+    Game loop event expiration checks and production application
+    
+    `src/game.ts` (main loop)
+  </Card>
+</CardGroup>
+
+## Strategy Tips
+
+<Steps>
+  <Step title="Monitor Event Timers">
+    Watch the event badges to know when multipliers expire.
+  </Step>
+  
+  <Step title="Save Big Purchases">
+    Wait for positive events (×2.0 or higher) to earn coins faster for expensive upgrades.
+  </Step>
+  
+  <Step title="Survive Negative Events">
+    Negative events are temporary. Use this time to plan upgrades or click for coins.
+  </Step>
+  
+  <Step title="Stack Events">
+    Multiple positive events can stack for massive production spikes (×3.0+ total).
+  </Step>
+</Steps>
+
+## Quest Integration
+
+Two quest types track events:
+
+1. **events_triggered**: Trigger N events in the current run
+2. **survive_negative_events**: Endure N negative events (planned)
+
+See [Quest System](/mechanics/quests) for details.
+
+## Related Systems
+
+- [Upgrade System](/mechanics/upgrades) - Production affected by event multipliers
+- [Quest System](/mechanics/quests) - Event-based quest objectives

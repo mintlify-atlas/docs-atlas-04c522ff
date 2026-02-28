@@ -1,0 +1,524 @@
+---
+title: "Application Layers"
+description: "Detailed breakdown of Stellar Miner's layered architecture: domain, application, infrastructure, and presentation layers"
+---
+
+Stellar Miner follows a strict layered architecture that separates concerns and enforces dependency rules. Each layer has specific responsibilities and clear boundaries.
+
+## Layer Overview
+
+```mermaid
+graph TB
+    P["Presentation Layer<br/>Vue 3 Components, Pinia Stores, Canvas<br/>src/presentation/"]
+    A["Application Layer<br/>Handlers, Game State, Event Bus, Catalogs<br/>src/application/"]
+    D["Domain Layer<br/>Entities, Services, Value Objects, Events<br/>src/domain/"]
+    I["Infrastructure Layer<br/>SaveLoadService, LocalStorage<br/>src/infrastructure/"]
+    
+    P -->|"Uses"| A
+    A -->|"Uses"| D
+    A -->|"Uses"| I
+    I -.->|"Implements Interfaces"| D
+    
+    style D fill:#4CAF50
+    style A fill:#2196F3
+    style I fill:#FF9800
+    style P fill:#9C27B0
+```
+
+**Dependency Rule:** Inner layers never depend on outer layers. Domain is the innermost layer with zero external dependencies.
+
+## Domain Layer
+
+**Location:** `src/domain/`
+
+<Tip>
+The domain layer contains pure business logic with **no framework dependencies**. It can be tested in complete isolation.
+</Tip>
+
+### Structure
+
+```
+src/domain/
+├── aggregates/         # Aggregate roots (GameSession)
+├── entities/          # Core domain entities
+│   ├── Player.ts
+│   ├── Planet.ts
+│   ├── Upgrade.ts
+│   ├── GameEvent.ts
+│   ├── ChoiceEvent.ts
+│   └── Artifact.ts
+├── value-objects/     # Immutable values
+│   ├── Coins.ts
+│   ├── ProductionRate.ts
+│   ├── UpgradeEffect.ts
+│   └── EventEffect.ts
+├── services/          # Domain services
+│   ├── UpgradeService.ts
+│   ├── PlanetService.ts
+│   ├── PrestigeService.ts
+│   ├── EventService.ts
+│   └── ISaveLoadService.ts  # Interface for infrastructure
+├── events/            # Domain events
+│   ├── UpgradePurchased.ts
+│   └── PrestigeActivated.ts
+├── constants.ts       # Game balance constants
+└── bigNumber.ts       # Decimal wrapper (break_infinity.js)
+```
+
+### Responsibilities
+
+- **Business Rules:** All game mechanics live here (production calculation, prestige formulas, crew bonuses)
+- **Invariants:** Enforce domain constraints (coins ≥ 0, upgrades ≤ slots, crew ≤ capacity)
+- **Pure Logic:** No side effects, no I/O, no framework code
+
+### Example: Production Calculation
+
+**Location:** `src/domain/entities/Player.ts:152`
+
+```typescript
+get effectiveProductionRate(): Decimal {
+  const planetBonus = 1 + (this.planets.length - 1) * PLANET_PRODUCTION_BONUS;
+  const prestigeBonus = 1 +
+    this.prestigeLevel * PRESTIGE_BONUS_PER_LEVEL +
+    this.prestigePlanetBonus * PRESTIGE_PLANET_BONUS_PER_PLANET +
+    this.prestigeResearchBonus * PRESTIGE_RESEARCH_BONUS_PER_NODE;
+  const minerBonus = 1 + this.crewByRole.miner * MINER_PRODUCTION_BONUS;
+  const otherCrewBonus = 1 +
+    (this.crewByRole.scientist + this.crewByRole.pilot + this.crewByRole.medic) * OTHER_CREW_PRODUCTION_BONUS +
+    this.crewByRole.engineer * ENGINEER_PRODUCTION_BONUS;
+  const veteranBonus = 1 + this.veteranCount * VETERAN_PRODUCTION_BONUS;
+  const morale = this.astronautCount <= maxCrew 
+    ? 1 + MORALE_BONUS_WHEN_COMFORTABLE
+    : 1 - MORALE_MALUS_WHEN_OVERCROWDED;
+  return this.productionRate.value.mul(
+    planetBonus * prestigeBonus * minerBonus * otherCrewBonus * veteranBonus * morale * this.prestigeRunProductionMult
+  );
+}
+```
+
+All game balance constants are defined in `src/domain/constants.ts` for easy tuning.
+
+## Application Layer
+
+**Location:** `src/application/`
+
+The application layer orchestrates domain services, manages global state, and coordinates UI updates.
+
+### Structure
+
+```
+src/application/
+├── handlers*.ts       # User action handlers (split by domain)
+│   ├── handlers.ts           # Re-exports all handlers
+│   ├── handlersMine.ts       # Mine click, combo tracking
+│   ├── handlersUpgrade.ts    # Buy/uninstall upgrades
+│   ├── handlersPlanet.ts     # Planets, crew, expeditions
+│   ├── handlersQuest.ts      # Quest claiming
+│   ├── handlersPrestige.ts   # Prestige flow
+│   ├── handlersResearch.ts   # Research tree
+│   ├── handlersSettings.ts   # Settings, reset
+│   └── handlersDebug.ts      # Debug menu, events
+├── gameState.ts       # Central state management
+├── eventBus.ts        # Domain event bus
+├── refreshSignal.ts   # UI refresh coordination
+├── refreshSubscribers.ts  # Wire refresh triggers
+├── catalogs.ts        # Upgrade/event data catalogs
+├── research.ts        # Research tree logic
+├── questState.ts      # Quest generation and tracking
+├── achievements.ts    # Achievement unlocks
+├── milestones.ts      # Milestone tracking
+├── progression.ts     # Feature unlocks
+├── format.ts          # Number formatting
+├── strings/           # i18n translations
+│   ├── en.ts
+│   └── fr.ts
+├── uiBridge.ts        # Presentation port interface
+├── canvasApis.ts      # Canvas API interfaces
+└── sessionSerialization.ts  # Save format conversion
+```
+
+### Game State Management
+
+**Location:** `src/application/gameState.ts`
+
+Central module holding all mutable game state using observable stores:
+
+```typescript
+// Observable stores (emit on change)
+export const sessionStore = createObservableStore<GameSession | null>(null);
+export const settingsStore = createObservableStore<Settings>(loadSettings());
+export const activeEventsStore = createObservableStore<ActiveEventInstance[]>([]);
+export const questStateStore = createObservableStore<QuestState>(initialQuestState);
+
+// Module-private state with getter/setter exports
+let session: GameSession;
+let activeEventInstances: ActiveEventInstance[] = [];
+let nextEventAt = 0;
+let runStats: RunStats = { /* ... */ };
+let discoveredEventIds: string[] = [];
+let codexUnlocks: CodexUnlockRecord[] = [];
+// ... expedition state, narrator state, etc.
+
+// Lazy-loaded services (avoid circular deps)
+export const saveLoad = new Proxy({} as SaveLoadService, { /* ... */ });
+export const upgradeService = new UpgradeService();
+export const planetService = new PlanetService();
+```
+
+All state access goes through exported getters/setters to maintain encapsulation.
+
+### Handler Pattern
+
+**Location:** `src/application/handlers*.ts`
+
+Handlers are the **primary interface** between presentation and domain. Each handler:
+
+1. Validates preconditions
+2. Calls domain services
+3. Updates application state
+4. Emits domain events
+5. Triggers UI refresh
+
+**Example:** `handleUpgradeBuy` from `src/application/handlersUpgrade.ts`
+
+```typescript
+export function handleUpgradeBuy(
+  upgradeId: string,
+  count: number = 1,
+  targetPlanet?: Planet | null
+): void {
+  const session = getSession();
+  const player = session.player;
+  const def = UPGRADE_CATALOG.find((u) => u.id === upgradeId);
+  if (!def) return;
+  
+  // Research modifiers, affinity, install duration
+  const installMs = getInstallDurationMs(upgradeId, def.tier);
+  const affinity = getUpgradeAffinity(targetPlanet, def.affinityType);
+  
+  for (let i = 0; i < count; i++) {
+    const upgrade = createUpgrade(def, player);
+    const event = upgradeService.purchaseUpgrade(
+      player,
+      upgrade,
+      targetPlanet,
+      affinity,
+      hasFreeSlot,
+      installMs,
+      Date.now()
+    );
+    
+    if (event) {
+      emit('upgrade_purchased', { upgradeId, planetId: targetPlanet?.id });
+      notifyRefresh();
+    }
+  }
+}
+```
+
+### Event Bus
+
+**Location:** `src/application/eventBus.ts:6`
+
+```typescript
+export type GameEventKind =
+  | 'upgrade_purchased'
+  | 'upgrade_uninstalled'
+  | 'prestige'
+  | 'quest_claimed'
+  | 'planet_bought'
+  | 'astronaut_hired'
+  | 'session_loaded'
+  | 'save_success'
+  | 'save_failed';
+
+const listeners: { [K in GameEventKind]?: Listener<K>[] } = {};
+
+export function subscribe<K extends GameEventKind>(
+  kind: K,
+  fn: Listener<K>
+): () => void { /* ... */ }
+
+export function emit<K extends GameEventKind>(
+  kind: K,
+  payload: GameEventPayload[K]
+): void { /* ... */ }
+```
+
+Used for:
+
+- **Analytics:** Track player actions
+- **Achievements:** Listen for unlock conditions
+- **UI Updates:** Trigger refresh on state changes
+- **Persistence:** Auto-save on critical events
+
+### Catalogs
+
+**Location:** `src/application/catalogs.ts`
+
+Load and expose game data from JSON configs:
+
+```typescript
+import modulesData from '../data/modules.json';
+import eventsData from '../data/events.json';
+import researchData from '../data/research.json';
+
+export const UPGRADE_CATALOG: UpgradeDef[] = loadModuleCatalog();
+export const EVENT_CATALOG: EventDef[] = eventsData.events;
+export const RESEARCH_CATALOG: ResearchNode[] = researchData.nodes;
+```
+
+Catalogs are **read-only references** used by handlers to create domain entities.
+
+## Infrastructure Layer
+
+**Location:** `src/infrastructure/`
+
+Implements persistence and external integrations. Infrastructure **implements interfaces defined by the domain**.
+
+### SaveLoadService
+
+**Location:** `src/infrastructure/SaveLoadService.ts`
+
+```typescript
+export class SaveLoadService implements ISaveLoadService {
+  constructor(deps: {
+    deserialize: SessionDeserializer;
+    getResearchProductionMultiplier: GetResearchProductionMultiplier;
+    getUnlockedResearch: GetUnlockedResearch;
+  }) { /* ... */ }
+  
+  async save(session: GameSession, /* ... */): Promise<void> {
+    const payload = this.serialize(session, /* ... */);
+    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(payload));
+    emit('save_success');
+  }
+  
+  async load(): Promise<LoadResult | null> {
+    const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const payload = JSON.parse(raw);
+    if (!isSavedSession(payload)) return null;
+    const session = this.deps.deserialize(payload);
+    // Apply offline progress...
+    return { session, /* ... */ };
+  }
+  
+  export(): string { /* ... */ }
+  import(data: string): LoadResult | null { /* ... */ }
+}
+```
+
+**Key Features:**
+
+- **Save versioning:** `SAVE_VERSION = 1` for backward compatibility
+- **Validation:** `isSavedSession()` type guard before deserialize
+- **Offline progress:** Capped at 12h full rate, decay beyond
+- **Retry logic:** One retry on save failure
+- **Export/import:** Base64 encoded save sharing
+
+### Dependency Injection
+
+**Location:** `src/application/gameState.ts:98`
+
+Infrastructure receives application dependencies to avoid circular imports:
+
+```typescript
+function getSaveLoadInstance(): SaveLoadService {
+  if (!_saveLoadInstance) {
+    _saveLoadInstance = new SaveLoadService({
+      deserialize: deserializeSession,  // from application
+      getResearchProductionMultiplier,  // from application/research
+      getUnlockedResearch,             // from application/research
+    });
+  }
+  return _saveLoadInstance;
+}
+```
+
+This allows infrastructure to call application logic without creating import cycles.
+
+## Presentation Layer
+
+**Location:** `src/presentation/`
+
+Vue 3 components, Pinia stores, and canvas rendering. The presentation layer **never imports from domain**—only from application.
+
+### Structure
+
+```
+src/presentation/
+├── vue/
+│   └── App.vue           # Root component
+├── panels/               # Tab panel components
+│   ├── MinePanel.vue
+│   ├── DashboardPanel.vue
+│   ├── EmpirePanel.vue
+│   ├── ResearchPanel.vue
+│   ├── UpgradesPanel.vue
+│   └── StatsPanel.vue
+├── modals/               # Modal components
+│   ├── SettingsModal.vue
+│   ├── PrestigeModal.vue
+│   ├── AchievementsModal.vue
+│   └── PlanetDetailModal.vue
+├── components/           # Reusable UI components
+├── stores/               # Pinia stores
+│   ├── gameState.ts      # Bridge to application state
+│   ├── appUI.ts          # UI-only state
+│   └── floatingFeedback.ts
+├── composables/          # Vue composables
+├── canvas/               # Canvas rendering
+│   ├── StarfieldCanvas.ts
+│   └── MineZoneCanvas.ts
+├── toasts/               # Toast notification system
+├── lib/                  # Utility functions
+├── presentationPortImpl.ts  # Implements PresentationPort
+├── initPresentation.ts   # Bootstrap presentation
+└── main.ts               # Vue app entry
+```
+
+### Presentation Port Pattern
+
+**Location:** `src/application/uiBridge.ts` (interface), `src/presentation/presentationPortImpl.ts` (implementation)
+
+The application layer communicates with presentation through an **interface**, not direct imports:
+
+```typescript
+// Application defines the interface
+export interface PresentationPort {
+  showToast(message: string, type: 'info' | 'success' | 'warning' | 'error'): void;
+  flashUpgradeCard(upgradeId: string): void;
+  addQuestClaimedAnimation(): void;
+  openOverlay(id: string): void;
+  closeOverlay(id: string): void;
+  setPrestigeConfirmContent(desc: string, after: string, /* ... */): void;
+  // ...
+}
+
+// Presentation implements it
+export const presentationPortImpl: PresentationPort = {
+  showToast(message, type) {
+    showToast({ message, type });
+  },
+  flashUpgradeCard(upgradeId) {
+    const pinia = getPinia();
+    if (pinia) {
+      useAppUIStore(pinia).setFlashUpgradeId(upgradeId);
+      setTimeout(() => useAppUIStore(pinia).setFlashUpgradeId(''), 700);
+    }
+  },
+  // ...
+};
+
+// Application gets the port at bootstrap
+import { setPresentationPort } from './application/uiBridge.js';
+import { presentationPortImpl } from './presentation/presentationPortImpl.js';
+
+setPresentationPort(presentationPortImpl);
+```
+
+This **inversion of control** keeps the application layer independent of Vue.
+
+### Pinia Stores
+
+**Location:** `src/presentation/stores/gameState.ts`
+
+Vue components access application state through Pinia stores that **subscribe to observable stores**:
+
+```typescript
+import { sessionStore, settingsStore } from '../../application/gameState.js';
+import { defineStore } from 'pinia';
+
+export const useGameStateStore = defineStore('gameState', () => {
+  const session = ref<GameSession | null>(sessionStore.get());
+  const settings = ref<Settings>(settingsStore.get());
+  
+  // Subscribe to application changes
+  sessionStore.subscribe((s) => { session.value = s; });
+  settingsStore.subscribe((s) => { settings.value = s; });
+  
+  return { session, settings };
+});
+```
+
+Components are reactive to application state without tight coupling.
+
+### Canvas APIs
+
+**Location:** `src/application/canvasApis.ts` (interfaces), `src/presentation/canvas/` (implementations)
+
+Canvas rendering is injected using the same port pattern:
+
+```typescript
+// Application defines interfaces
+export interface StarfieldApi {
+  start(): void;
+  stop(): void;
+  setSpeed(speed: number): void;
+}
+
+export interface MineZoneCanvasApi {
+  showClickFeedback(x: number, y: number, amount: string): void;
+}
+
+// Presentation implements and injects
+import { setStarfieldApi, setMineZoneCanvasApi } from './application/gameState.js';
+
+const starfield = new StarfieldCanvas(canvas, settings);
+setStarfieldApi(starfield);
+
+const mineZone = new MineZoneCanvas(canvas);
+setMineZoneCanvasApi(mineZone);
+```
+
+## Layer Communication Summary
+
+<CardGroup cols={2}>
+  <Card title="Presentation → Application" icon="arrow-right">
+    Direct imports of handlers and state getters. Vue components call `handleUpgradeBuy()`, `handleMineClick()`, etc.
+  </Card>
+  <Card title="Application → Presentation" icon="arrow-left">
+    Through `PresentationPort` interface. Application calls `getPresentationPort().showToast()` without knowing Vue.
+  </Card>
+  <Card title="Application → Domain" icon="arrow-down">
+    Direct imports of services and entities. Handlers call `upgradeService.purchaseUpgrade()`, create `Player` instances.
+  </Card>
+  <Card title="Domain → Application" icon="ban">
+    **Never happens.** Domain has zero dependencies on outer layers. Domain emits events; application subscribes.
+  </Card>
+  <Card title="Application → Infrastructure" icon="database">
+    Direct imports of service implementations. Uses `saveLoad.save()`, `saveLoad.load()`.
+  </Card>
+  <Card title="Infrastructure → Domain" icon="plug">
+    Implements domain interfaces (`ISaveLoadService`). Infrastructure creates domain entities from serialized data.
+  </Card>
+</CardGroup>
+
+## Benefits of Strict Layering
+
+<AccordionGroup>
+  <Accordion title="Testing Isolation">
+    Domain layer can be unit tested with zero framework dependencies. Services, entities, and value objects run in Node.js test environment without browser APIs.
+  </Accordion>
+  <Accordion title="Framework Independence">
+    Presentation layer (Vue 3) can be swapped for React, Svelte, or vanilla JS without touching domain or application layers. All game logic is framework-agnostic.
+  </Accordion>
+  <Accordion title="Clear Responsibilities">
+    Each layer has one reason to change: domain for game rules, application for orchestration, infrastructure for persistence, presentation for UI/UX.
+  </Accordion>
+  <Accordion title="Dependency Control">
+    Enforced through TypeScript imports. Inner layers are protected from outer layer changes. Refactoring UI doesn't risk breaking game logic.
+  </Accordion>
+</AccordionGroup>
+
+## Further Reading
+
+<CardGroup cols={2}>
+  <Card title="DDD Structure" href="/architecture/ddd-structure">
+    Domain-Driven Design concepts: entities, aggregates, value objects
+  </Card>
+  <Card title="Data Flow" href="/architecture/data-flow">
+    How state flows through layers and triggers UI updates
+  </Card>
+</CardGroup>

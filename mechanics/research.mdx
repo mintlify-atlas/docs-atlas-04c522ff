@@ -1,0 +1,349 @@
+---
+title: Research System
+description: Tech tree, success mechanics, modifiers, and progression paths
+---
+
+## Overview
+
+The Research system is a skill tree of technological advancements that provide permanent bonuses during a run. Research unlocks crew roles, improves production, enhances click rewards, and makes upgrades slot-free or crew-free.
+
+<Warning>
+**Research resets on Prestige!** All unlocked nodes and research progress are cleared when you prestige. However, **Prestige Research Points** persist and can guarantee research success.
+</Warning>
+
+## Research Tree Structure
+
+The tech tree has 100+ nodes organized in a grid layout (row/col positions).
+
+### Branches
+
+Four main branches provide thematic progression:
+
+<AccordionGroup>
+  <Accordion title="Core Branch" icon="star">
+    Foundation research that unlocks initial capabilities.
+    - **Mining Theory** (row 0): +5% production, unlocks Miner role
+    - Prerequisite for all other branches
+  </Accordion>
+
+  <Accordion title="Crew Branch" icon="users">
+    Unlocks crew roles, housing, and crew management features.
+    - **Roles**: Miner, Scientist, Medic, Pilot, Engineer
+    - **Housing**: +1 or +2 crew capacity per node
+    - **Crew Retraining**: Allows changing crew roles
+    - **Morale & logistics**: Cross-training, habitat expansion, veteran support
+  </Accordion>
+
+  <Accordion title="Modules Branch" icon="gear">
+    Production bonuses, click bonuses, and upgrade optimizations.
+    - **Slot-free upgrades**: Remove slot requirements for specific modules
+    - **Crew-free upgrades**: Remove crew requirements
+    - **Production paths**: Heavy Equipment → Automation → AI Assist → Neural Boost
+    - **Late-game**: Quantum Mining, Dimensional Mining, Singularity Drill, Reality Anchor
+  </Accordion>
+
+  <Accordion title="Expeditions Branch" icon="rocket">
+    Reduces expedition duration and death chance, unlocks advanced exploration.
+    - **Duration reduction**: -5% to -10% per node
+    - **Death chance reduction**: -3% to -8% per node
+    - **Unlock future content**: Mining expeditions, rescue missions, signal boost
+  </Accordion>
+</AccordionGroup>
+
+### Prerequisites
+
+Each node lists prerequisite node IDs in `research.json`. All prerequisites must be unlocked before attempting a node.
+
+Example: **AI Assist** (row 2, col 3) requires:
+```json
+"prerequisites": ["automation"]
+```
+
+## Research Attempt Mechanics
+
+### Cost & Attempt
+
+<Steps>
+  <Step title="Check Prerequisites">
+    All prerequisite nodes must be unlocked.
+  </Step>
+  
+  <Step title="Spend Coins">
+    Pay the research cost (from `research.json:cost`).
+    
+    Some late-game nodes also require **Research Data** (`researchDataCost`), earned from expeditions.
+  </Step>
+  
+  <Step title="Progress Duration">
+    A progress bar runs for a fixed duration:
+    ```
+    duration = 2,500ms + row × 200ms - (scientistCount × 0.05 × baseDuration)
+    ```
+    
+    Capped at 50% reduction.
+    
+    Config: `researchDurationBaseMs: 2500`, `researchDurationPerRowMs: 200`, `researchScientistDurationReductionPerScientist: 0.05`, `researchScientistDurationCap: 0.5`
+  </Step>
+  
+  <Step title="Success/Failure Roll">
+    After progress completes, success is determined by:
+    ```
+    effectiveChance = baseChance × scientistMult + partialProgress
+    ```
+    
+    - **Success**: Node unlocked, modifiers applied
+    - **Failure**: Coins lost, partial progress gained, cost reduced for next attempt
+  </Step>
+</Steps>
+
+### Success Chance Formula
+
+```
+effectiveChance = node.successChance × scientistMultiplier + partialProgress
+```
+
+Where:
+- `node.successChance`: Base chance (0.84 = 84% for early nodes, down to 0.27 = 27% for endgame)
+- `scientistMultiplier`: `1 + min(0.18, scientistCount × 0.015)`
+  - **Max +18%** from scientists (12+ scientists = cap)
+- `partialProgress`: Accumulated from previous failures (see below)
+
+From `balance.json`:
+- `scientistResearchSuccessPerScientist: 0.015`
+- `scientistResearchSuccessCap: 0.18`
+
+### Failure Mechanics
+
+When research fails:
+
+1. **Partial Progress**: +12% effective chance for next attempt
+   - Config: `researchPartialProgressPerFailure: 0.12`
+   - Cap: +15% total from partial progress (`researchPartialProgressMaxChanceBonus: 0.15`)
+
+2. **Cost Reduction**: -10% cost per failure
+   - Config: `researchCostReductionPerFailure: 0.1`
+   - Minimum cost: 50% of base (`researchCostMinMultiplier: 0.5`)
+
+3. **Pity Timer**: After **4 failures** on the same node, next attempt is **guaranteed success**
+   - Config: `researchPityFailures: 4`
+
+<Note>
+Failed research attempts still cost coins, but subsequent attempts become progressively easier and cheaper.
+</Note>
+
+### Prestige Research Points
+
+Earned at each prestige:
+- **+1 point per prestige** (`prestigeResearchPointsPerPrestige: 1`)
+- **Persist across runs** (never reset)
+- Can be spent for **guaranteed success** on any attempt (checkbox in UI)
+- Strategic use: Save points for low-chance, high-cost nodes
+
+## Research Modifiers
+
+Unlocked nodes provide various bonuses:
+
+### Production & Click Bonuses
+
+```
+productionMultiplier = 1 + sum(productionPercent) / 100
+clickMultiplier = 1 + sum(clickPercent) / 100
+```
+
+Examples from `research.json`:
+- **Mining Theory**: +5% production
+- **Heavy Equipment**: +8% production
+- **Automation**: +4% production, +10% click
+- **Neural Boost**: +5% production, +18% click
+- **The Architect** (row 9): +52% production (requires 5 research data)
+
+### Branch Completion Bonus
+
+Completing all nodes in a branch grants extra bonuses:
+- **Production**: +2% (`researchBranchBonusProductionPercent: 2`)
+- **Click**: +1% (`researchBranchBonusClickPercent: 1`)
+
+From `balance.json`
+
+### Slot-Free Upgrades
+
+Makes specific upgrades not consume planet slots:
+
+```json
+"modifiers": {
+  "slotFreeUpgrades": ["drill-mk1"]
+}
+```
+
+Examples:
+- **Automation** (row 1): Drill Mk.I slot-free
+- **Efficiency** (row 2): Drill Mk.II slot-free
+- **Deep Extraction** (row 2): Asteroid Rig slot-free
+- **Quantum Mining** (row 3): Deep Core Drill slot-free
+
+### Crew-Free Upgrades
+
+Makes upgrades require zero crew:
+
+```json
+"modifiers": {
+  "crewFreeUpgrades": ["drill-mk1"]
+}
+```
+
+Examples:
+- **AI Assist** (row 2): Drill Mk.I crew-free
+- **Neural Boost** (row 3): Drill Mk.II crew-free
+- **Stellar Harvester** (row 4): Deep Core Drill crew-free
+
+### Crew Reduction
+
+Reduces crew requirements by N:
+
+```json
+"modifiers": {
+  "crewReduction": 1
+}
+```
+
+Multiple nodes can stack crew reduction.
+
+### Unlock Crew Roles
+
+```json
+"modifiers": {
+  "unlocksCrewRole": "miner"
+}
+```
+
+Roles: `miner`, `scientist`, `medic`, `pilot`, `engineer`
+
+See [Crew & Planets](/mechanics/crew-and-planets#crew-roles) for role bonuses.
+
+### Expedition Modifiers
+
+```json
+"modifiers": {
+  "expeditionDurationPercent": -5,
+  "expeditionDeathChancePercent": -3
+}
+```
+
+- **Negative values** = improvement (faster expeditions, safer)
+- Stacks across multiple nodes
+
+Examples:
+- **Survey Systems** (row 1): -5% duration
+- **Faster Probes** (row 2): -8% duration
+- **Survival Training** (row 2): -5% death chance
+- **Field Medics** (row 3): -8% death chance
+
+### Housing Capacity Bonus
+
+```json
+"modifiers": {
+  "housingCapacityBonus": 1
+}
+```
+
+Adds flat +N to max crew capacity.
+
+Examples:
+- **Crew Quarters** (row 1): +1 capacity
+- **Precision Drilling** (row 3): +1 capacity
+- **Veteran Protocols** (row 4): +1 capacity
+
+## Secret Nodes
+
+Some nodes are marked as **secret**:
+
+```json
+"secret": true
+```
+
+Examples:
+- **Omega Theory** (row 9, col 4): +48% production, +36% click
+
+Secret nodes are styled differently in the research tree UI.
+
+## Research Data
+
+A secondary currency for late-game research:
+
+- **Earned from**: Successful expeditions (+1 per expedition)
+- **Resets on Prestige**: Like all run resources
+- **Required for**: Nodes with `researchDataCost` field
+
+Examples requiring research data:
+- **Singularity Drill** (row 6, col 2): 3 data
+- **The Architect** (row 9, col 2): 5 data
+
+## Path Highlights
+
+The UI highlights **recommended nodes**:
+- Up to 3 cheapest **expected-cost** nodes
+- **Expected cost** = `cost / effectiveChance` (accounts for failure risk)
+- Helps players identify efficient research paths
+
+Implemented in `researchDisplay.ts:getRecommendedNodes()`
+
+## Sample Research Nodes
+
+| Row | Name               | Cost (⬡)   | Success | Modifiers                          |
+|-----|--------------------|------------|---------|------------------------------------|
+| 0   | Mining Theory      | 1,800      | 84%     | +5% prod, unlock Miner             |
+| 1   | Automation         | 4,000      | 80%     | +4% prod, +10% click, Drill Mk.I slot-free |
+| 1   | Survey Systems     | 4,800      | 78%     | +4% prod, +5% click, unlock Scientist, -5% exp duration |
+| 2   | AI Assist          | 15,000     | 74%     | +2% prod, +15% click, Drill Mk.I crew-free |
+| 2   | Deep Extraction    | 16,000     | 74%     | +7% prod, +8% click, Asteroid Rig slot-free |
+| 3   | Quantum Mining     | 72,000     | 66%     | +12% prod, Deep Core Drill slot-free |
+| 3   | Neural Boost       | 68,000     | 67%     | +5% prod, +18% click, Drill Mk.II crew-free |
+| 5   | Dimensional Mining | 400,000    | 48%     | +22% prod                          |
+| 6   | Singularity Drill  | 1,200,000  | 43%     | +28% prod (requires 3 data)        |
+| 9   | The Architect      | 38,000,000 | 29%     | +52% prod (requires 5 data)        |
+| 9   | Transcendence      | 44,000,000 | 27%     | +34% prod, +48% click              |
+
+Full catalog: `src/data/research.json`
+
+## Cancel Research
+
+While the progress bar is running:
+- Click "Cancel" to abort the attempt
+- Coins are **refunded**
+- Failure count does not increment
+
+Handler: `handleCancelResearch()` in `handlersResearch.ts`
+
+## Source Code References
+
+<CardGroup cols={2}>
+  <Card title="research.json" icon="database">
+    Full node catalog: costs, success chances, modifiers, prerequisites
+    
+    `src/data/research.json`
+  </Card>
+  
+  <Card title="research.ts" icon="code">
+    Research logic, success calculations, modifier aggregation
+    
+    `src/application/research.ts`
+  </Card>
+  
+  <Card title="handlersResearch.ts" icon="code">
+    Research attempt, cancel, prestige point usage handlers
+    
+    `src/application/handlersResearch.ts`
+  </Card>
+  
+  <Card title="researchDisplay.ts" icon="eye">
+    UI helpers, recommended nodes, expected cost calculations
+    
+    `src/application/researchDisplay.ts`
+  </Card>
+</CardGroup>
+
+## Related Systems
+
+- [Upgrade System](/mechanics/upgrades) - Slot-free and crew-free modifiers
+- [Crew & Planets](/mechanics/crew-and-planets) - Crew roles and expedition improvements
+- [Prestige Mechanics](/mechanics/prestige) - Research bonus banking

@@ -1,0 +1,545 @@
+---
+title: 'Achievements Schema'
+description: 'Achievement definitions with unlock conditions and types'
+---
+
+## Overview
+
+The achievements schema defines unlockable achievements that reward players for reaching milestones. Achievements track various gameplay metrics and can be revealed (normal) or hidden (secret) until unlocked.
+
+**Source File**: `src/data/achievements.json`
+
+**Used By**:
+- `src/application/achievements.ts` for unlock logic
+- Achievements modal (trophy icon in header)
+- Statistics tracking and progression systems
+
+## Achievement Schema
+
+<ResponseField name="id" type="string" required>
+  Unique achievement identifier (kebab-case)
+  
+  Examples: `first-click`, `prestige-10`, `coins-1b`
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Display name shown in achievements list
+  
+  For secret achievements, shows `"???"` until unlocked
+</ResponseField>
+
+<ResponseField name="type" type="string" required>
+  Unlock condition type. See Achievement Types section below.
+</ResponseField>
+
+<ResponseField name="value" type="number" required>
+  Threshold or target value for the achievement type.
+  
+  Meaning varies by type:
+  - For counts: minimum required (e.g., 100 clicks)
+  - For boolean checks: 1 = achieved
+  - For comparisons: threshold value
+</ResponseField>
+
+<ResponseField name="flavor" type="string">
+  Optional flavor text providing narrative context or lore
+</ResponseField>
+
+<ResponseField name="secret" type="boolean" default="false">
+  If `true`, achievement is hidden until unlocked:
+  - Name shows as `"???"`
+  - Description shows as `"Undiscovered"`
+  - Special styling in UI
+</ResponseField>
+
+## Achievement Types
+
+The `type` field determines how the achievement is evaluated:
+
+### Progression Metrics
+
+<ResponseField name="totalClicks" type="type">
+  **Tracks**: Lifetime manual click count
+  
+  **Value**: Minimum clicks required
+  
+  **Example**: `{ "type": "totalClicks", "value": 100 }`
+</ResponseField>
+
+<ResponseField name="upgradesCount" type="type">
+  **Tracks**: Total modules/upgrades owned (all copies, all planets)
+  
+  **Value**: Minimum count
+  
+  **Example**: `{ "type": "upgradesCount", "value": 50 }`
+</ResponseField>
+
+<ResponseField name="astronautsCount" type="type">
+  **Tracks**: Total crew members hired
+  
+  **Value**: Minimum count
+  
+  **Example**: `{ "type": "astronautsCount", "value": 20 }`
+</ResponseField>
+
+<ResponseField name="prestigeLevel" type="type">
+  **Tracks**: Current prestige level (persistent)
+  
+  **Value**: Minimum prestige level
+  
+  **Example**: `{ "type": "prestigeLevel", "value": 10 }`
+</ResponseField>
+
+<ResponseField name="planetsCount" type="type">
+  **Tracks**: Number of planets discovered/owned
+  
+  **Value**: Minimum planet count
+  
+  **Example**: `{ "type": "planetsCount", "value": 10 }`
+</ResponseField>
+
+### Currency & Economy
+
+<ResponseField name="totalCoinsEver" type="type">
+  **Tracks**: Lifetime coins earned (persistent, never decreases)
+  
+  **Value**: Minimum coins
+  
+  **Example**: `{ "type": "totalCoinsEver", "value": 1000000000 }`
+  
+  <Note>Can be paired with `secret: true` for speed run achievements</Note>
+</ResponseField>
+
+### Quests & Streaks
+
+<ResponseField name="questClaimed" type="type">
+  **Tracks**: Total quests claimed (lifetime)
+  
+  **Value**: Minimum quest count
+  
+  **Example**: `{ "type": "questClaimed", "value": 1 }`
+</ResponseField>
+
+<ResponseField name="questStreak" type="type">
+  **Tracks**: Quest streak level achieved
+  
+  **Value**: Minimum streak level (e.g., 3 = claimed 3 quests in a row)
+  
+  **Example**: `{ "type": "questStreak", "value": 3 }`
+</ResponseField>
+
+### Special Conditions
+
+<ResponseField name="comboMaster" type="type">
+  **Tracks**: Reached maximum combo tier
+  
+  **Value**: 1 = achieved (boolean)
+  
+  **Example**: `{ "type": "comboMaster", "value": 1, "secret": true }`
+</ResponseField>
+
+<ResponseField name="totalSlotsGreaterThan" type="type">
+  **Tracks**: Total upgrade slots across all planets exceeds threshold
+  
+  **Value**: Slot count threshold (e.g., 6 = more than starting slots)
+  
+  **Example**: `{ "type": "totalSlotsGreaterThan", "value": 6 }`
+</ResponseField>
+
+<ResponseField name="researchNodesUnlocked" type="type">
+  **Tracks**: Number of research nodes unlocked in current run
+  
+  **Value**: Minimum node count
+  
+  **Example**: `{ "type": "researchNodesUnlocked", "value": 15 }`
+  
+  <Warning>Resets on prestige (run-specific)</Warning>
+</ResponseField>
+
+<ResponseField name="shootingStarClicked" type="type">
+  **Tracks**: Player clicked a shooting star in mine zone
+  
+  **Value**: Ignored (triggered by event handler)
+  
+  **Example**: `{ "type": "shootingStarClicked", "value": 1 }`
+  
+  <Info>Unlocked via `unlockAchievement()` call, not automatic check</Info>
+</ResponseField>
+
+<ResponseField name="clicksIn10s" type="type">
+  **Tracks**: Manual clicks performed within 10-second window
+  
+  **Value**: Minimum clicks in timeframe
+  
+  **Example**: `{ "type": "clicksIn10s", "value": 100, "secret": true }`
+</ResponseField>
+
+## Achievement Examples
+
+### Starter Achievements
+
+<CodeGroup>
+```json First Actions
+{
+  "id": "first-click",
+  "name": "First steps",
+  "type": "totalClicks",
+  "value": 1
+}
+```
+
+```json First Purchase
+{
+  "id": "first-upgrade",
+  "name": "Automation",
+  "type": "upgradesCount",
+  "value": 1
+}
+```
+
+```json First Hire
+{
+  "id": "first-astronaut",
+  "name": "Crew recruit",
+  "type": "astronautsCount",
+  "value": 1
+}
+```
+</CodeGroup>
+
+### Progression Milestones
+
+<CodeGroup>
+```json With Flavor Text
+{
+  "id": "first-prestige",
+  "name": "Rebirth",
+  "type": "prestigeLevel",
+  "value": 1,
+  "flavor": "The first step into the void."
+}
+```
+
+```json Currency Milestone
+{
+  "id": "coins-10m",
+  "name": "Millionaire",
+  "type": "totalCoinsEver",
+  "value": 10000000,
+  "flavor": "Your vault could fill a small moon."
+}
+```
+
+```json High-Level Prestige
+{
+  "id": "prestige-10",
+  "name": "Legend",
+  "type": "prestigeLevel",
+  "value": 10,
+  "flavor": "Your name is spoken in every port on the belt."
+}
+```
+</CodeGroup>
+
+### Secret Achievements
+
+<CodeGroup>
+```json Hidden Milestone
+{
+  "id": "prestige-25",
+  "name": "Void walker",
+  "type": "prestigeLevel",
+  "value": 25,
+  "secret": true,
+  "flavor": "You have walked the edge and returned."
+}
+```
+
+```json Speed Run
+{
+  "id": "speed-run",
+  "name": "Speed run",
+  "type": "totalCoinsEver",
+  "value": 2000000,
+  "secret": true
+}
+```
+
+```json Skill Challenge
+{
+  "id": "burst-miner",
+  "name": "Rapid fire",
+  "type": "clicksIn10s",
+  "value": 100,
+  "secret": true,
+  "flavor": "The belt rewards speed."
+}
+```
+
+```json Completionist
+{
+  "id": "research-full",
+  "name": "Lab complete",
+  "type": "researchNodesUnlocked",
+  "value": 38,
+  "secret": true
+}
+```
+</CodeGroup>
+
+### Special Mechanics
+
+<CodeGroup>
+```json Event-Triggered
+{
+  "id": "shooting-star",
+  "name": "Wish upon a star",
+  "type": "shootingStarClicked",
+  "value": 1,
+  "flavor": "Some say the belt answers those who look up."
+}
+```
+
+```json Combo System
+{
+  "id": "combo-master",
+  "name": "Combo master",
+  "type": "comboMaster",
+  "value": 1,
+  "secret": true
+}
+```
+
+```json Slot Expansion
+{
+  "id": "first-slot",
+  "name": "Expander",
+  "type": "totalSlotsGreaterThan",
+  "value": 6
+}
+```
+</CodeGroup>
+
+## Achievement Tiers
+
+<Tabs>
+  <Tab title="Clicks">
+    | Achievement | Value | Rarity |
+    |------------|-------|--------|
+    | First steps | 1 | Common |
+    | Clicker | 100 | Common |
+    | Dedicated miner | 1,000 | Uncommon |
+    | Persistent | 10,000 | Rare |
+    | Relentless | 50,000 | Epic |
+    | Unstoppable clicks | 100,000 | Legendary |
+    | **Rapid fire (secret)** | 100 in 10s | Special |
+  </Tab>
+  
+  <Tab title="Currency">
+    | Achievement | Value | Display |
+    |------------|-------|--------|
+    | Getting there | 50K | Early |
+    | Wealthy | 500K | Mid-Early |
+    | Millionaire | 10M | Mid-Game |
+    | Tycoon | 1B | Late-Game |
+    | **Speed run (secret)** | 2M | Challenge |
+  </Tab>
+  
+  <Tab title="Prestige">
+    | Achievement | Level | Flavor |
+    |------------|-------|--------|
+    | Rebirth | 1 | "The first step into the void." |
+    | Veteran | 5 | - |
+    | Legend | 10 | "Your name is spoken in every port on the belt." |
+    | Ascendant | 15 | - |
+    | **Void walker (secret)** | 25 | "You have walked the edge and returned." |
+  </Tab>
+  
+  <Tab title="Research">
+    | Achievement | Nodes | Tier |
+    |------------|-------|------|
+    | Researcher | 5 | Early |
+    | Scientist | 10 | Mid |
+    | Lead scientist | 15 | Advanced |
+    | Lab director | 20 | Late |
+    | **Lab complete (secret)** | 38 | Complete |
+    
+    <Warning>Research achievements reset on prestige!</Warning>
+  </Tab>
+  
+  <Tab title="Expansion">
+    | Achievement | Count | Type |
+    |------------|-------|------|
+    | Automation | 1 | Upgrades |
+    | Expansion | 10 | Upgrades |
+    | Factory | 25 | Upgrades |
+    | Megacorp | 50 | Upgrades |
+    | Industrial | 100 | Upgrades |
+    | --- | --- | --- |
+    | Crew recruit | 1 | Astronauts |
+    | Squad | 5 | Astronauts |
+    | Fleet | 20 | Astronauts |
+    | --- | --- | --- |
+    | Multi-world | 3 | Planets |
+    | Empire | 10 | Planets |
+  </Tab>
+</Tabs>
+
+## Unlock Mechanics
+
+<Steps>
+  <Step title="Check Conditions">
+    Game periodically evaluates achievement conditions:
+    - After significant actions (click, purchase, prestige)
+    - During periodic update loops
+    - On specific event triggers
+  </Step>
+  
+  <Step title="Compare Values">
+    For each locked achievement:
+    ```javascript
+    if (currentValue >= achievement.value && !isUnlocked(achievement.id)) {
+      unlockAchievement(achievement.id);
+    }
+    ```
+  </Step>
+  
+  <Step title="Store Unlock">
+    Unlocked achievement IDs are saved to localStorage:
+    ```javascript
+    localStorage.setItem(
+      gameConfig.storageKeys.achievementsKey,
+      JSON.stringify(unlockedIds)
+    );
+    ```
+  </Step>
+  
+  <Step title="Show Notification">
+    Achievement unlock triggers UI notification:
+    - Toast/banner with achievement name
+    - Trophy icon animation
+    - Sound effect (if enabled)
+  </Step>
+</Steps>
+
+## Secret Achievement Strategy
+
+Secret achievements (`secret: true`) are designed for:
+
+<CardGroup cols={2}>
+  <Card title="Discovery" icon="magnifying-glass">
+    Hidden milestones that reward exploration
+    
+    Example: `shooting-star` (click rare spawns)
+  </Card>
+  
+  <Card title="Skill Challenges" icon="trophy">
+    Performance-based requirements
+    
+    Example: `burst-miner` (100 clicks in 10s)
+  </Card>
+  
+  <Card title="Completionist" icon="check-double">
+    End-game goals for dedicated players
+    
+    Example: `research-full` (all 38 nodes)
+  </Card>
+  
+  <Card title="Speed Runs" icon="stopwatch">
+    Time-based challenges
+    
+    Example: `speed-run` (reach 2M coins quickly)
+  </Card>
+</CardGroup>
+
+## Persistence
+
+Achievement state is stored separately from game saves:
+
+```javascript
+// localStorage key from gameConfig
+const ACHIEVEMENTS_KEY = 'stellar-miner-achievements';
+
+// Stored data structure
+{
+  unlockedIds: [
+    "first-click",
+    "first-upgrade",
+    "first-astronaut",
+    "prestige-1",
+    "coins-50k"
+  ]
+}
+```
+
+<Info>
+Achievements persist through:
+- Game sessions
+- Prestige resets (except run-specific achievements like `researchNodesUnlocked`)
+- Save file exports/imports
+</Info>
+
+## UI Display
+
+### Normal Achievement
+```
+🏆 Millionaire
+   Earn 10,000,000 total coins
+   Your vault could fill a small moon.
+   [Unlocked]
+```
+
+### Secret Achievement (Locked)
+```
+❓ ???
+   Undiscovered
+   [Locked]
+```
+
+### Secret Achievement (Unlocked)
+```
+🏆 Void walker
+   Reach prestige level 25
+   You have walked the edge and returned.
+   [Unlocked]
+```
+
+## Valid Achievement Types
+
+Reference from `achievementTypes.json`:
+
+```json
+{
+  "validTypes": [
+    "totalClicks",
+    "upgradesCount",
+    "astronautsCount",
+    "prestigeLevel",
+    "planetsCount",
+    "totalCoinsEver",
+    "questStreak",
+    "questClaimed",
+    "comboMaster",
+    "totalSlotsGreaterThan",
+    "researchNodesUnlocked",
+    "shootingStarClicked",
+    "clicksIn10s"
+  ]
+}
+```
+
+## Related Schemas
+
+<CardGroup cols={2}>
+  <Card title="Save Format" icon="floppy-disk" href="/data/save-format">
+    Achievement persistence in save files
+  </Card>
+  
+  <Card title="Game Config" icon="gear" href="/architecture/ddd-structure">
+    Achievement storage keys and settings
+  </Card>
+  
+  <Card title="Statistics" icon="chart-line" href="/features/progression">
+    Stat tracking that feeds achievements
+  </Card>
+</CardGroup>

@@ -1,0 +1,217 @@
+---
+title: Mining & Click Mechanics
+description: Core mining mechanics, click bonuses, combos, and lucky strikes
+---
+
+## Overview
+
+Mining is the core mechanic of Stellar Miner. Players earn coins through manual clicks and passive production from upgrades. After the first Prestige, click rewards are enhanced with lucky strikes, critical hits, and combo multipliers.
+
+## Base Click Reward
+
+Each click on the mine zone generates coins. The base reward evolves with progression:
+
+- **Before Prestige 1**: 1 coin per click (flat)
+- **After Prestige 1**: Click bonuses activate (Lucky, Super Lucky, Critical, Combo)
+- **After Prestige 2+**: Additional +4% click per prestige level
+
+### Click Multiplier Formula
+
+The final click reward is calculated as:
+
+```
+coins = baseCoins × comboMult × criticalMult × researchMult × prestigeMult × runMult
+```
+
+Where:
+- `baseCoins` = Lucky/Super Lucky/Critical roll (or 1)
+- `comboMult` = Combo multiplier (1.0 to 1.55)
+- `criticalMult` = 2× if critical proc (or 1×)
+- `researchMult` = Research click bonuses (from tech tree)
+- `prestigeMult` = 1 + (prestigeLevel - 1) × 0.04 (from Prestige 2 onward)
+- `runMult` = Prestige run bonus (if applicable)
+
+<Note>
+Click bonuses (Lucky, Critical, Combo) only activate after your **first Prestige**. Before that, each click awards exactly 1 coin.
+</Note>
+
+## Lucky Strikes
+
+Random multipliers that can trigger on any click after Prestige 1. Values from `gameConfig.json:lucky`:
+
+<AccordionGroup>
+  <Accordion title="Lucky" icon="clover">
+    - **Chance**: 3.5% per click
+    - **Multiplier**: Random between 4× and 20×
+    - **Config**: `luckyClickChance: 0.035`, `luckyMin: 4`, `luckyMax: 20`
+    - Displays a toast notification with the total coins earned
+  </Accordion>
+
+  <Accordion title="Super Lucky" icon="sparkles">
+    - **Chance**: 0.5% per click
+    - **Multiplier**: Random between 35× and 75×
+    - **Config**: `superLuckyChance: 0.005`, `superLuckyMin: 35`, `superLuckyMax: 75`
+    - Triggers screen shake effect (`SHAKE_DURATION_MS: 400`)
+    - Shows special "Super Lucky" toast
+  </Accordion>
+
+  <Accordion title="Critical Hit" icon="bolt">
+    - **Chance**: 0.12% per click
+    - **Multiplier**: 2× (stacks with Lucky/Super Lucky)
+    - **Config**: `criticalClickChance: 0.0012`
+    - Triggers screen shake effect
+    - Can combine with Lucky for massive rewards (e.g., 20× Lucky + 2× Critical = 40×)
+  </Accordion>
+</AccordionGroup>
+
+### Implementation
+
+Rolls are processed in order in `handlersMine.ts:98-110`:
+
+```typescript
+const superLucky = clickBonusesUnlocked && Math.random() < SUPER_LUCKY_CHANCE;
+const isLucky = clickBonusesUnlocked && !superLucky && Math.random() < LUCKY_CLICK_CHANCE;
+const isCritical = clickBonusesUnlocked && Math.random() < CRITICAL_CLICK_CHANCE;
+let baseCoins = 1;
+if (superLucky) baseCoins = SUPER_LUCKY_MIN + Math.floor(Math.random() * (SUPER_LUCKY_MAX - SUPER_LUCKY_MIN + 1));
+else if (isLucky) baseCoins = LUCKY_MIN + Math.floor(Math.random() * (LUCKY_MAX - LUCKY_MIN + 1));
+```
+
+## Combo System
+
+The combo system rewards rapid clicking with escalating multipliers.
+
+### Mechanics
+
+<Steps>
+  <Step title="Build Combo">
+    Click within **2.4 seconds** (`COMBO_WINDOW_MS: 2200`) of your previous click to extend the combo.
+  </Step>
+  
+  <Step title="Reach Threshold">
+    **Minimum 6 clicks** are required to activate any multiplier.
+  </Step>
+  
+  <Step title="Gain Multiplier">
+    Each click above 6 adds **+9%** (`multPerLevel: 0.09`) up to a maximum of **×1.55** (`maxMult: 1.55`).
+  </Step>
+</Steps>
+
+### Combo Tiers
+
+From `gameConfig.json:combo.names`:
+
+| Clicks | Multiplier | Tier Name    | Color      |
+|--------|------------|--------------|------------|
+| 1-5    | 1.00×      | —            | Default    |
+| 6-7    | 1.06×      | Combo        | Bronze     |
+| 8-10   | 1.15×      | Hot          | Silver     |
+| 11-14  | 1.25×      | On fire      | Gold       |
+| 15-19  | 1.35×      | Unstoppable  | Platinum   |
+| 20-25  | 1.45×      | Legendary    | Diamond    |
+| 26+    | 1.55×      | Mega         | Rainbow    |
+
+<Warning>
+Combo resets if you wait **more than 2.4 seconds** between clicks. The multiplier applies only to click rewards, not passive production.
+</Warning>
+
+### Formula
+
+```typescript
+// From catalogs.ts
+export function getComboMultFromCount(count: number): number {
+  if (count < COMBO_MIN_CLICKS) return 1;
+  const extra = count - COMBO_MIN_CLICKS;
+  return Math.min(COMBO_MAX_MULT, 1 + extra * COMBO_MULT_PER_LEVEL);
+}
+```
+
+## Daily Bonus
+
+On the first click each calendar day, you receive a bonus:
+
+- **Amount**: 800 coins (`dailyBonusCoins: 800`)
+- **Frequency**: Once per day (stored in localStorage by ISO date)
+- **Key**: `stellar-miner-daily-bonus-date`
+
+Implementation in `handlersMine.ts:81-92`
+
+## Space Key Mining
+
+Players can mine using the **Space** key instead of clicking:
+
+- Press Space = mine action (same as click)
+- **Space key repeat**: Optional setting (Settings > "Allow Space key repeat")
+  - When enabled: holding Space sends repeated mine actions
+  - When disabled: must release and press again for each mine
+
+## Shooting Star Achievement
+
+A rare visual easter egg in the mine zone:
+
+- Shooting star appears randomly in the mine canvas (2D or 3D)
+- **Clicking it** unlocks the achievement **"Wish upon a star"** (`shooting-star`)
+- One star at a time, short duration
+- Handled in `MineZoneCanvas` and `MineZone3D` components
+- Detection logic in `handlersMine.ts:136-140`:
+
+```typescript
+const clickResult = mineZoneCanvasApi?.onMineClick(clientX, clientY);
+if (clickResult?.hitShootingStar) {
+  unlockAchievement('shooting-star');
+}
+```
+
+## Visual Feedback
+
+### Floating Coins
+
+Each click spawns a floating coin indicator:
+- Shows exact coins earned (formatted)
+- Position: click coordinates (or center if Space key used)
+- Color: 
+  - Default: white
+  - Lucky: gold
+  - Super Lucky: rainbow gradient
+  - Critical: red glow
+
+### Screen Shake
+
+Triggered on Super Lucky or Critical hits:
+- Duration: 400ms
+- CSS class: `app--shake`
+- Applied to root app element
+
+## Source Code References
+
+<CardGroup cols={2}>
+  <Card title="handlersMine.ts" icon="hammer">
+    Main click handler, combo logic, lucky rolls, daily bonus
+    
+    `src/application/handlersMine.ts`
+  </Card>
+  
+  <Card title="catalogs.ts" icon="database">
+    Combo constants, thresholds, multiplier calculations
+    
+    `src/application/catalogs.ts`
+  </Card>
+  
+  <Card title="gameConfig.json" icon="gear">
+    Lucky chances, combo windows, daily bonus values
+    
+    `src/data/gameConfig.json:lucky`
+  </Card>
+  
+  <Card title="research.ts" icon="flask">
+    Research click multiplier calculation
+    
+    `src/application/research.ts:getResearchClickMultiplier()`
+  </Card>
+</CardGroup>
+
+## Related Systems
+
+- [Research System](/mechanics/research) - Unlock click multipliers
+- [Prestige Mechanics](/mechanics/prestige) - Unlock click bonuses and boost click rewards
+- [Quest System](/mechanics/quests) - Combo tier quests

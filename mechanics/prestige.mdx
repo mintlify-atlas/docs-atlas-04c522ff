@@ -1,0 +1,299 @@
+---
+title: Prestige Mechanics
+description: Reset system, production bonuses, and permanent progression
+---
+
+## Overview
+
+Prestige is a **soft reset** mechanic that resets your current run while granting permanent bonuses that make future runs faster and more powerful. It's the primary long-term progression system in Stellar Miner.
+
+## Prestige Threshold
+
+**Requirement**: **5,000,000 coins** in your current wallet
+
+From `balance.json`:
+- `prestigeCoinThreshold: 5000000`
+
+This is **current coins**, not total coins ever. You must accumulate 5M ⬡ before you can prestige.
+
+<Note>
+First prestige typically takes **6-15 hours** of idle + active play. Subsequent prestiges are faster due to bonuses.
+</Note>
+
+## What Gets Reset
+
+On prestige, the following are **cleared**:
+
+- **Coins**: Wallet reset to 0
+- **Planets**: Reset to 1 starting planet
+- **Upgrades**: All modules removed
+- **Crew**: All astronauts removed
+- **Research**: All unlocked nodes cleared, research data lost, failure counts reset
+- **Active events**: All active events expire
+- **Expeditions**: Any in-progress expeditions cancelled
+- **Quests**: New quest generated
+
+## What Gets Kept
+
+Permanent progression:
+
+- **Prestige Level**: Incremented by 1
+- **Total Coins Ever**: Lifetime accumulation (never resets)
+- **Prestige Bonuses**: Banked bonuses from planets and research (see below)
+- **Prestige Research Points**: +1 per prestige (never reset)
+- **Achievements**: All unlocked achievements
+- **Settings**: User preferences
+- **Statistics**: Play time, total clicks, etc.
+
+## Production Bonus Formula
+
+The core prestige benefit: a **permanent multiplicative production bonus**.
+
+```
+totalBonus = (prestigeLevel × 7%) + (bankedPlanets × 1%) + (bankedResearch × 0.5%)
+```
+
+From `balance.json`:
+- `prestigeBonusPerLevel: 0.07` (7% base)
+- `prestigePlanetBonusPerPlanet: 0.01` (1% per planet)
+- `prestigeResearchBonusPerNode: 0.005` (0.5% per research node)
+
+### Bonus Components
+
+<AccordionGroup>
+  <Accordion title="Level Bonus" icon="layer-group">
+    **+7% per prestige level** (base, always applies)
+    
+    - Prestige 1: +7%
+    - Prestige 2: +14%
+    - Prestige 5: +35%
+    - Prestige 10: +70%
+    - Prestige 20: +140%
+    
+    This is the **minimum** bonus you get from each prestige.
+  </Accordion>
+
+  <Accordion title="Planet Bonus" icon="globe">
+    **+1% per extra planet discovered at prestige**
+    
+    Calculated as: `(planets owned - 1) × 1%`
+    
+    **Banked permanently** at each prestige.
+    
+    Example:
+    - Prestige with 5 planets → bank +4% (permanent)
+    - Next prestige with 8 planets → bank +7% more (total +11% from planets)
+    
+    Encourages exploring planets before prestiging.
+  </Accordion>
+
+  <Accordion title="Research Bonus" icon="flask">
+    **+0.5% per research node completed at prestige**
+    
+    **Banked permanently** at each prestige.
+    
+    Example:
+    - Prestige with 10 research nodes → bank +5% (permanent)
+    - Next prestige with 20 nodes → bank +10% more (total +15% from research)
+    
+    Encourages completing research tree before prestiging.
+  </Accordion>
+</AccordionGroup>
+
+### Example Progression
+
+| Run | Level | Planets | Research | Level Bonus | Planet Bonus | Research Bonus | **Total** |
+|-----|-------|---------|----------|-------------|--------------|----------------|-----------|
+| 1   | 1     | 5       | 10       | +7%         | +4%          | +5%            | **+16%**  |
+| 2   | 2     | 8       | 18       | +14%        | +11%         | +14%           | **+39%**  |
+| 3   | 3     | 12      | 25       | +21%        | +22%         | +26.5%         | **+69.5%**|
+| 5   | 5     | 18      | 35       | +35%        | +51%         | +52.5%         | **+138.5%**|
+| 10  | 10    | 25      | 50       | +70%        | +114%        | +100%          | **+284%** |
+
+<Warning>
+Planet and research bonuses are **banked permanently** at each prestige. This means every planet and research node you complete **before prestiging** contributes to your permanent bonus forever!
+</Warning>
+
+## Click Bonus
+
+Starting from **Prestige 2**, click rewards also scale:
+
+```
+clickBonus = (prestigeLevel - 1) × 4%
+```
+
+From `balance.json`:
+- `prestigeClickBonusPercentPerLevel: 4`
+
+| Prestige Level | Click Bonus |
+|----------------|-------------|
+| 1              | 0% (no click bonus yet) |
+| 2              | +4%         |
+| 3              | +8%         |
+| 5              | +16%        |
+| 10             | +36%        |
+| 20             | +76%        |
+
+This bonus stacks **multiplicatively** with research click bonuses, combo, and lucky strikes.
+
+## Prestige Process
+
+<Steps>
+  <Step title="Meet Threshold">
+    Accumulate 5,000,000 coins in your wallet. Prestige button appears in Empire tab.
+  </Step>
+  
+  <Step title="Open Confirm Modal">
+    Click "Prestige" to open confirmation modal.
+    
+    Modal shows:
+    - Next prestige level
+    - **Gain estimate**: Breakdown of bonuses (level + planets + research = total %)
+    - Flavor text / lore (if applicable for this prestige level)
+  </Step>
+  
+  <Step title="Review Bonuses">
+    Confirm you've discovered enough planets and completed research for maximum banking.
+    
+    <Note>
+    You can prestige with fewer planets/research, but you'll miss out on permanent bonuses!
+    </Note>
+  </Step>
+  
+  <Step title="Confirm Prestige">
+    Click "Confirm Prestige" button.
+    
+    - Run resets (coins, planets, upgrades, crew, research)
+    - Prestige level increments
+    - Bonuses banked
+    - New quest generated
+    - Toast notification with total bonus %
+  </Step>
+  
+  <Step title="Start New Run">
+    Begin fresh with your new production multiplier.
+    
+    - Click bonuses active (if Prestige 2+)
+    - Lucky/Critical/Combo unlocked (if Prestige 1+)
+    - Previous run experience applies
+  </Step>
+</Steps>
+
+## Prestige Milestones
+
+Special toast notifications at milestone levels:
+
+- **Prestige 2**: First click bonus unlock
+- **Prestige 5**: Mid-game milestone
+- **Prestige 10**: Late-game milestone
+- **Prestige 20**: Endgame milestone
+
+From `handlersPrestige.ts:PRESTIGE_MILESTONE_LEVELS`
+
+## Prestige Lore
+
+Each prestige level has associated **lore** (flavor text and quotes) that builds the game's narrative.
+
+Example from `prestigeLore.ts`:
+- **Prestige 1**: "The First Reset" — "We learned to let go, and in doing so, found everything."
+- **Prestige 5**: "The Architects" — "We are not miners. We are builders of infinity."
+
+Lore is displayed in the prestige confirmation modal.
+
+## Prestige Research Points
+
+A secondary prestige currency:
+
+- **+1 point per prestige** (`prestigeResearchPointsPerPrestige: 1`)
+- **Never reset** (persist forever)
+- Can be spent for **guaranteed research success** on any attempt
+- Strategic use: Save for low-chance, high-cost research nodes
+
+See [Research System](/mechanics/research#prestige-research-points) for details.
+
+## First Prestige
+
+Your first prestige is a major milestone:
+
+1. **Unlocks click bonuses**: Lucky, Super Lucky, Critical, Combo
+2. **Special toast**: "Congratulations on your first Prestige!"
+3. **Narrator trigger**: Optional tutorial message
+4. **Achievement unlock**: "First Prestige" achievement
+
+From `handlersPrestige.ts:119-126`
+
+## Strategy Tips
+
+<Steps>
+  <Step title="Bank Planets">
+    Discover as many planets as possible before prestiging. Each planet = +1% permanent bonus.
+    
+    Target: 8-12 planets for strong early prestige bonuses.
+  </Step>
+  
+  <Step title="Complete Research">
+    Unlock as many research nodes as you can afford. Each node = +0.5% permanent bonus.
+    
+    Target: 20+ nodes for optimal research banking.
+  </Step>
+  
+  <Step title="Don't Prestige Too Early">
+    While you can prestige at 5M coins, waiting to bank more planets/research yields better long-term gains.
+    
+    Rule of thumb: Prestige when additional planet/research progress becomes too slow.
+  </Step>
+  
+  <Step title="Track Total Bonus">
+    Use the prestige modal's "Gain Estimate" to see your total bonus before confirming.
+    
+    Aim for at least +20% total on first prestige, +50% by Prestige 3.
+  </Step>
+  
+  <Step title="Leverage Prestige Points">
+    Save prestige research points for critical research failures (e.g., 30% chance, expensive cost).
+  </Step>
+</Steps>
+
+## Prestige Run Modifiers
+
+A planned feature (partially implemented):
+
+- After confirmation, choose a **run modifier** for the new run
+- Trade-offs: e.g., +50% production but -30% click, or +30% research success but -20% coins
+- Adds variety and replayability to prestige runs
+
+Implemented in `handlersPrestige.ts:confirmPrestige(prestigeRunChoiceId)`
+
+## Source Code References
+
+<CardGroup cols={2}>
+  <Card title="handlersPrestige.ts" icon="code">
+    Prestige handlers, bonus calculation, reset logic, modal control
+    
+    `src/application/handlersPrestige.ts`
+  </Card>
+  
+  <Card title="Player.ts" icon="user">
+    Player entity with prestige level, banked bonuses, createAfterPrestige()
+    
+    `src/domain/entities/Player.ts:createAfterPrestige()`
+  </Card>
+  
+  <Card title="prestigeLore.ts" icon="book">
+    Prestige lore text and quotes by level
+    
+    `src/application/prestigeLore.ts`
+  </Card>
+  
+  <Card title="balance.json" icon="scale-balanced">
+    Prestige threshold, bonus percentages, prestige constants
+    
+    `src/data/balance.json` (prestige* keys)
+  </Card>
+</CardGroup>
+
+## Related Systems
+
+- [Research System](/mechanics/research) - Research bonuses bank at prestige, prestige points
+- [Crew & Planets](/mechanics/crew-and-planets) - Planet bonuses bank at prestige
+- [Quest System](/mechanics/quests) - Prestige today quest type

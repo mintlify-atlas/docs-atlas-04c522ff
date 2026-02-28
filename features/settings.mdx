@@ -1,0 +1,269 @@
+---
+title: Game Settings
+description: Configurable game settings and preferences in Stellar Miner
+---
+
+## Overview
+
+Stellar Miner provides extensive customization options through its settings system. All settings are persisted in localStorage and restored on page load.
+
+## Settings Structure
+
+<CodeGroup>
+```typescript settings.ts:7-23
+export type Settings = {
+  starfieldSpeed: number;
+  showOrbitLines: boolean;
+  clickParticles: boolean;
+  compactNumbers: boolean;
+  spaceKeyRepeat: boolean;
+  layout: LayoutMode;
+  pauseWhenBackground: boolean;
+  reducedMotion: boolean;
+  theme: ThemeMode;
+  soundEnabled: boolean;
+  language: Language;
+  /** When true, event toasts show optional flavor/story line. */
+  showStoryToasts: boolean;
+  /** When false, tab bar shows icons only (no text labels). */
+  showTabLabels: boolean;
+};
+```
+</CodeGroup>
+
+## Setting Types
+
+### Layout Mode
+
+<CodeGroup>
+```typescript settings.ts:3
+export type LayoutMode = 'tabs' | 'one-page';
+```
+</CodeGroup>
+
+- **tabs**: Default tabbed interface (Mine, Dashboard, Empire, etc.)
+- **one-page**: All panels visible simultaneously on one scrollable page
+
+### Theme Mode
+
+<CodeGroup>
+```typescript settings.ts:4
+export type ThemeMode = 'light' | 'dark';
+```
+</CodeGroup>
+
+- **light**: Light theme
+- **dark**: Dark theme (default)
+
+### Language
+
+<CodeGroup>
+```typescript settings.ts:5
+export type Language = 'en' | 'fr';
+```
+</CodeGroup>
+
+- **en**: English
+- **fr**: French
+
+## Default Settings
+
+<CodeGroup>
+```typescript settings.ts:25-39
+const DEFAULTS: Settings = {
+  starfieldSpeed: 1,
+  showOrbitLines: true,
+  clickParticles: true,
+  compactNumbers: true,
+  spaceKeyRepeat: false,
+  layout: 'tabs',
+  pauseWhenBackground: false,
+  reducedMotion: false,
+  theme: 'dark',
+  soundEnabled: true,
+  language: 'en',
+  showStoryToasts: true,
+  showTabLabels: true,
+};
+```
+</CodeGroup>
+
+## Settings Reference
+
+### Visual Settings
+
+| Setting | Type | Default | Description |
+|---------|------|---------|-------------|
+| `starfieldSpeed` | number | 1 | Animation speed for starfield background |
+| `showOrbitLines` | boolean | true | Display orbit lines in starfield |
+| `clickParticles` | boolean | true | Show particle effects on mine clicks |
+| `theme` | 'light' \| 'dark' | 'dark' | UI color theme |
+| `reducedMotion` | boolean | false | Reduce or disable animations (accessibility) |
+| `showTabLabels` | boolean | true | Show text labels on tab bar (false = icons only) |
+
+### Gameplay Settings
+
+| Setting | Type | Default | Description |
+|---------|------|---------|-------------|
+| `compactNumbers` | boolean | true | Display numbers as 1.2K, 1.5M instead of full digits |
+| `spaceKeyRepeat` | boolean | false | Allow holding Space key to mine continuously |
+| `pauseWhenBackground` | boolean | false | Pause production when browser tab is in background |
+| `showStoryToasts` | boolean | true | Show flavor text in event toast notifications |
+
+### Interface Settings
+
+| Setting | Type | Default | Description |
+|---------|------|---------|-------------|
+| `layout` | 'tabs' \| 'one-page' | 'tabs' | UI layout mode |
+| `soundEnabled` | boolean | true | Enable sound effects |
+| `language` | 'en' \| 'fr' | 'en' | UI language |
+
+## Load and Save
+
+### Loading Settings
+
+<CodeGroup>
+```typescript settings.ts:41-51
+export function loadSettings(): Settings {
+  if (typeof localStorage === 'undefined') return { ...DEFAULTS };
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return { ...DEFAULTS };
+    const parsed = JSON.parse(raw) as Partial<Settings>;
+    return { ...DEFAULTS, ...parsed };
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
+```
+</CodeGroup>
+
+Settings are loaded with graceful fallback:
+1. If localStorage unavailable → return defaults
+2. If no saved settings → return defaults
+3. If parse error → return defaults
+4. Otherwise → merge saved settings with defaults (handles new settings added in updates)
+
+### Saving Settings
+
+<CodeGroup>
+```typescript settings.ts:53-60
+export function saveSettings(settings: Settings): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    // ignore
+  }
+}
+```
+</CodeGroup>
+
+Storage key: `stellar-miner-settings` (from `settings.ts:1`)
+
+## Accessibility Features
+
+### Reduced Motion
+
+When `reducedMotion` is enabled:
+- Applied via `data-reduced-motion` attribute on `<html>` element
+- CSS can query this to reduce or disable animations
+- Benefits users with vestibular disorders or motion sensitivity
+
+<CodeGroup>
+```css Example CSS Usage
+html[data-reduced-motion="true"] .animation {
+  animation: none;
+  transition: none;
+}
+```
+</CodeGroup>
+
+### Keyboard Settings
+
+**spaceKeyRepeat**: Controls whether holding the Space key triggers continuous mining
+- Default: `false` (must press Space repeatedly)
+- When `true`: Holding Space mines continuously
+- Useful for accessibility or different play styles
+
+## UI Integration
+
+### Settings Modal
+
+Accessed from the settings button in the header. Sections include:
+
+1. **Visual**: Theme, starfield speed, orbit lines, particles, reduced motion
+2. **Gameplay**: Compact numbers, space key repeat, pause when background, story toasts
+3. **Interface**: Layout mode, tab labels, sound, language
+4. **Data**: Export save, import save, reset progress
+
+### Real-time Application
+
+Most settings apply immediately when changed:
+- Theme changes update CSS variables
+- Layout mode triggers UI restructure
+- Reduced motion sets HTML attribute
+- Sound enabled/disabled updates audio manager
+
+### Persistence
+
+Settings persist across:
+- Page reloads
+- Browser sessions
+- Game resets (settings are NOT cleared by "Reset Progress")
+
+<Warning>
+Settings are stored separately from game saves. Resetting game progress does NOT reset settings.
+</Warning>
+
+## Settings Best Practices
+
+### Performance
+
+- **starfieldSpeed**: Lower values reduce CPU usage
+- **clickParticles**: Disable for better performance on low-end devices
+- **reducedMotion**: Improves performance and accessibility
+
+### Battery Life
+
+- **pauseWhenBackground**: Saves battery when tab is inactive
+- **starfieldSpeed**: Lower values reduce battery drain
+
+### Readability
+
+- **compactNumbers**: Easier to read large numbers (1.5M vs 1,500,000)
+- **theme**: Choose based on ambient lighting and personal preference
+- **showTabLabels**: Icons-only mode saves space on small screens
+
+## Export/Import Save
+
+While not strictly "settings," the Settings modal provides save management:
+
+### Export
+
+Creates a JSON string of the current game state:
+- Can be copied to clipboard
+- Can be downloaded as a file
+- Includes all game progress, research, achievements, etc.
+- See [Save/Load System](./save-system) for details
+
+### Import
+
+Restores game state from a JSON string:
+- Validates save format before applying
+- Replaces current game state
+- Useful for transferring saves between devices
+
+<Tip>
+Export your save regularly to back up progress, especially before major game updates.
+</Tip>
+
+## Migration and Compatibility
+
+The settings system handles version updates gracefully:
+
+1. **New settings**: Merged with defaults (new settings get default values)
+2. **Removed settings**: Safely ignored when loading old saves
+3. **Type changes**: Defaults used if type mismatch
+
+This ensures settings remain functional across game updates without requiring manual migration.

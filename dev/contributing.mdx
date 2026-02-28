@@ -1,0 +1,614 @@
+---
+title: Contributing
+description: Guidelines for contributing to Stellar Miner development
+---
+
+Stellar Miner welcomes contributions! This guide covers the development workflow, code standards, and best practices.
+
+## Getting Started
+
+<Steps>
+
+<Step title="Clone the repository">
+```bash
+git clone https://github.com/your-username/stellar-miner.git
+cd stellar-miner
+```
+</Step>
+
+<Step title="Install dependencies">
+<CodeGroup>
+
+```bash npm
+npm install
+```
+
+```bash yarn
+yarn install
+```
+
+</CodeGroup>
+</Step>
+
+<Step title="Start the dev server">
+<CodeGroup>
+
+```bash npm
+npm run dev
+```
+
+```bash yarn
+yarn dev
+```
+
+</CodeGroup>
+
+The app runs at `http://localhost:5173/`
+</Step>
+
+<Step title="Make your changes">
+Edit files in the `src/` directory. Vite will hot-reload your changes automatically.
+</Step>
+
+</Steps>
+
+## Development Workflow
+
+### Available Scripts
+
+| Command | Description |
+|---------|-------------|
+| `npm run dev` | Start Vite dev server |
+| `npm run build` | Production build |
+| `npm run preview` | Preview production build |
+| `npm run start` | Run `src/main.ts` with tsx |
+| `npm run typecheck` | TypeScript check (no emit) |
+| `npm test` | Run Vitest once |
+| `npm run test:watch` | Run Vitest in watch mode |
+| `npm run test:coverage` | Run tests with coverage |
+| `npm run test:e2e` | Run Playwright E2E tests |
+| `npm run lint` | Run ESLint on `src` |
+| `npm run format` | Format TypeScript with Prettier |
+
+### Before Submitting
+
+<Steps>
+
+<Step title="Run type check">
+```bash
+npm run typecheck
+```
+
+Fix any TypeScript errors.
+</Step>
+
+<Step title="Run tests">
+```bash
+npm test
+```
+
+Ensure all tests pass. Add tests for new features.
+</Step>
+
+<Step title="Check coverage">
+```bash
+npm run test:coverage
+```
+
+Maintain the 76% coverage threshold.
+</Step>
+
+<Step title="Lint your code">
+```bash
+npm run lint
+```
+
+Fix any ESLint warnings or errors.
+</Step>
+
+<Step title="Format your code">
+```bash
+npm run format
+```
+
+Ensures consistent code style with Prettier.
+</Step>
+
+</Steps>
+
+## Code Standards
+
+### TypeScript
+
+Stellar Miner uses **strict TypeScript** with ES2022 features.
+
+```json tsconfig.json
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true
+  }
+}
+```
+
+#### Key Conventions
+
+- Use `const` by default, `let` only when reassignment is needed
+- Avoid `any` type (ESLint will warn)
+- Prefix unused parameters with underscore: `_param`
+- Use explicit return types for public functions
+
+```typescript
+// Good
+function calculateCoins(rate: number): number {
+  return rate * 10;
+}
+
+// Avoid
+function calculateCoins(rate) {
+  return rate * 10;
+}
+```
+
+### ESLint Configuration
+
+ESLint is configured in `.eslintrc.cjs`:
+
+```javascript .eslintrc.cjs
+module.exports = {
+  root: true,
+  env: { browser: true, es2022: true },
+  parser: '@typescript-eslint/parser',
+  parserOptions: { ecmaVersion: 2022, sourceType: 'module' },
+  plugins: ['@typescript-eslint'],
+  extends: [
+    'eslint:recommended',
+    'plugin:@typescript-eslint/recommended',
+    'prettier'
+  ],
+  rules: {
+    '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_' }],
+    '@typescript-eslint/no-explicit-any': 'warn'
+  }
+};
+```
+
+### Prettier Configuration
+
+Code formatting is enforced with Prettier (`.prettierrc`):
+
+```json .prettierrc
+{
+  "semi": true,
+  "singleQuote": true,
+  "tabWidth": 2,
+  "trailingComma": "es5"
+}
+```
+
+- Semicolons required
+- Single quotes for strings
+- 2-space indentation
+- ES5 trailing commas
+
+## Project Structure
+
+Stellar Miner follows **Domain-Driven Design (DDD)** principles:
+
+```
+src/
+├── domain/           # Core business logic
+│   ├── entities/     # Player, Upgrade, Planet, GameEvent
+│   ├── value-objects/ # Coins, ProductionRate, UpgradeEffect
+│   ├── aggregates/   # GameSession
+│   ├── events/       # Domain events
+│   └── services/     # Domain services
+├── application/      # Use cases and application logic
+│   ├── gameState.ts  # Global game state
+│   ├── handlers*.ts  # Action handlers
+│   ├── catalogs.ts   # Upgrade catalogs
+│   ├── quests.ts     # Quest system
+│   └── ...
+├── presentation/     # UI layer (Vue components)
+│   ├── mount.ts      # App bootstrap
+│   ├── tabs/         # Main tabs
+│   └── views/        # UI components
+├── infrastructure/   # External services
+│   └── SaveLoadService.ts
+└── data/             # JSON data files
+```
+
+### Layer Guidelines
+
+<Steps>
+
+<Step title="Domain Layer">
+- Pure business logic
+- No dependencies on other layers
+- Entities, value objects, and domain services
+- Keep it framework-agnostic
+</Step>
+
+<Step title="Application Layer">
+- Coordinates domain objects
+- Implements use cases
+- Manages application state
+- Event bus and handlers
+</Step>
+
+<Step title="Presentation Layer">
+- Vue components and UI logic
+- Depends on application layer
+- No direct access to domain
+- Uses Pinia stores
+</Step>
+
+<Step title="Infrastructure Layer">
+- External services (save/load)
+- LocalStorage integration
+- Framework-specific implementations
+</Step>
+
+</Steps>
+
+## Testing Requirements
+
+### Unit Tests
+
+Write tests for:
+- All domain entities and value objects
+- Domain services
+- Application handlers
+- State management
+- Utilities and formatters
+
+```typescript
+// Example: src/domain/entities/Player.test.ts
+import { test, expect } from 'vitest';
+import { Player } from './Player';
+
+test('Player starts with zero coins', () => {
+  const player = new Player();
+  expect(player.coins.value).toBe(0);
+});
+
+test('Player can mine coins', () => {
+  const player = new Player();
+  player.mine(10);
+  expect(player.coins.value).toBe(10);
+});
+```
+
+### E2E Tests
+
+Add E2E tests for:
+- Critical user workflows
+- New features with UI interactions
+- Bug fixes that could regress
+
+```typescript
+// Example: e2e/feature.spec.ts
+import { test, expect } from './base.js';
+
+test('user can purchase upgrade', async ({ page, gotoApp }) => {
+  await gotoApp();
+  
+  // Mine enough coins
+  for (let i = 0; i < 10; i++) {
+    await page.locator('#mine-zone').click();
+  }
+  
+  // Purchase upgrade
+  await page.locator('[data-upgrade="drill"]').click();
+  
+  // Verify upgrade is active
+  await expect(page.locator('[data-upgrade="drill"][data-owned="true"]')).toBeVisible();
+});
+```
+
+### Coverage Requirements
+
+Maintain **76% coverage** across:
+- Statements
+- Branches
+- Functions
+- Lines
+
+<Note>
+The CI pipeline will fail if coverage drops below this threshold.
+</Note>
+
+## Pull Request Process
+
+<Steps>
+
+<Step title="Create a feature branch">
+```bash
+git checkout -b feature/your-feature-name
+```
+
+Use descriptive branch names:
+- `feature/quest-system`
+- `fix/mining-calculation`
+- `refactor/upgrade-service`
+</Step>
+
+<Step title="Make your changes">
+Follow the code standards and project structure guidelines.
+</Step>
+
+<Step title="Write tests">
+Add unit tests and E2E tests as appropriate.
+</Step>
+
+<Step title="Run the checklist">
+```bash
+npm run typecheck
+npm test
+npm run test:coverage
+npm run lint
+npm run format
+```
+
+Ensure everything passes.
+</Step>
+
+<Step title="Commit your changes">
+```bash
+git add .
+git commit -m "Add quest system with rewards"
+```
+
+Use clear, descriptive commit messages.
+</Step>
+
+<Step title="Push and create PR">
+```bash
+git push origin feature/your-feature-name
+```
+
+Open a pull request on GitHub with:
+- Clear description of changes
+- Screenshots for UI changes
+- Link to related issues
+</Step>
+
+</Steps>
+
+## Commit Message Guidelines
+
+Write clear, concise commit messages:
+
+```bash
+# Good
+git commit -m "Add prestige system with permanent multipliers"
+git commit -m "Fix coin calculation overflow for large numbers"
+git commit -m "Refactor upgrade service to use DDD patterns"
+
+# Avoid
+git commit -m "Update files"
+git commit -m "Fix bug"
+git commit -m "WIP"
+```
+
+### Commit Message Format
+
+```
+<type>: <description>
+
+Optional body with details
+```
+
+Types:
+- `feat`: New feature
+- `fix`: Bug fix
+- `refactor`: Code restructuring
+- `test`: Add or update tests
+- `docs`: Documentation changes
+- `chore`: Build/tooling changes
+
+## Architecture Guidelines
+
+### Domain-Driven Design
+
+Follow DDD principles when adding features:
+
+<Steps>
+
+<Step title="Identify domain concepts">
+What are the core entities and business rules?
+
+Example: Quest system needs `Quest` entity, `QuestProgress` value object, and `QuestService`.
+</Step>
+
+<Step title="Model in the domain layer">
+Create entities and value objects in `src/domain/`:
+
+```typescript
+// src/domain/entities/Quest.ts
+export class Quest {
+  constructor(
+    public id: string,
+    public title: string,
+    public requirements: QuestRequirement[],
+    public reward: QuestReward
+  ) {}
+
+  isCompleted(progress: QuestProgress): boolean {
+    return this.requirements.every(req => req.isMet(progress));
+  }
+}
+```
+</Step>
+
+<Step title="Implement in application layer">
+Add handlers and state management in `src/application/`:
+
+```typescript
+// src/application/handlersQuest.ts
+export function claimQuestReward(questId: string): void {
+  const quest = findQuest(questId);
+  const progress = getQuestProgress(questId);
+  
+  if (quest.isCompleted(progress)) {
+    applyReward(quest.reward);
+    markQuestClaimed(questId);
+  }
+}
+```
+</Step>
+
+<Step title="Build UI in presentation layer">
+Create Vue components in `src/presentation/`:
+
+```vue
+<!-- src/presentation/views/QuestPanel.vue -->
+<template>
+  <div class="quest-panel">
+    <QuestCard
+      v-for="quest in activeQuests"
+      :key="quest.id"
+      :quest="quest"
+      @claim="handleClaim"
+    />
+  </div>
+</template>
+```
+</Step>
+
+</Steps>
+
+### Event Bus Usage
+
+Use the event bus for decoupled communication:
+
+```typescript
+import { eventBus } from './eventBus';
+
+// Emit events
+eventBus.emit('upgrade_purchased', { upgradeId: 'drill', cost: 100 });
+
+// Subscribe to events
+eventBus.subscribe('upgrade_purchased', (data) => {
+  console.log(`Purchased ${data.upgradeId} for ${data.cost} coins`);
+});
+```
+
+Common events:
+- `upgrade_purchased`
+- `prestige`
+- `quest_claimed`
+- `planet_bought`
+- `astronaut_hired`
+- `session_loaded`
+- `save_success`
+- `save_failed`
+
+## Accessibility
+
+Stellar Miner prioritizes accessibility:
+
+### ARIA Labels
+
+```html
+<button aria-label="Open settings">⚙️</button>
+<div role="tabpanel" aria-labelledby="tab-mine">...</div>
+```
+
+### Keyboard Navigation
+
+- Tab navigation between focusable elements
+- Keys 1-4 switch between main tabs
+- Space key for mining
+- Escape to close modals
+- Focus trap in modals
+
+### Reduced Motion
+
+Respect user preferences:
+
+```css
+[data-reduced-motion] .animation {
+  animation: none;
+  transition: none;
+}
+```
+
+```typescript
+const settings = useSettings();
+if (settings.reducedMotion) {
+  // Skip animations
+}
+```
+
+## Performance Considerations
+
+### Lazy Loading
+
+Use lazy loading for heavy features:
+
+```typescript
+const StatsPanel = defineAsyncComponent(() =>
+  import('./components/StatsPanel.vue')
+);
+```
+
+### Idle Callbacks
+
+Defer non-critical work:
+
+```typescript
+requestIdleCallback(() => {
+  updateStatsHistory();
+});
+```
+
+### Performance Marks
+
+Add performance markers for profiling:
+
+```typescript
+performance.mark('game-loop-start');
+// ... game loop logic ...
+performance.mark('game-loop-end');
+performance.measure('game-loop', 'game-loop-start', 'game-loop-end');
+```
+
+## Documentation
+
+Keep documentation in sync:
+
+- Update README.md for major changes
+- Add JSDoc comments for public APIs
+- Document complex algorithms
+- Update changelog for version changes
+
+```typescript
+/**
+ * Calculates prestige points based on total coins earned.
+ * 
+ * Formula: floor(sqrt(totalCoins / 1e6))
+ * 
+ * @param totalCoins - Total coins earned in current run
+ * @returns Number of prestige points to award
+ */
+export function calculatePrestigePoints(totalCoins: number): number {
+  return Math.floor(Math.sqrt(totalCoins / 1e6));
+}
+```
+
+## Getting Help
+
+If you need help:
+
+- Check the [Architecture Overview](/docs/architecture/ddd-structure)
+- Review existing code in similar features
+- Ask questions in issues or discussions
+- Reference the [DDD patterns](https://martinfowler.com/tags/domain%20driven%20design.html)
+
+<Note>
+Stellar Miner is built for fun and experimentation. Keep the code playful and the scope flexible!
+</Note>

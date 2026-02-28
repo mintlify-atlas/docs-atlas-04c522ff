@@ -1,0 +1,179 @@
+---
+title: Progression System
+description: Feature unlock system and progression blocks in Stellar Miner
+---
+
+## Overview
+
+Stellar Miner features a progressive unlock system that reveals new gameplay mechanics as players earn coins. Features unlock when the current coin balance (wallet) reaches specific thresholds, creating a guided onboarding experience.
+
+## Progression Blocks
+
+Progression is managed by `progression.ts` which tracks unlocked features and displays informational modals when new features are revealed.
+
+### Block Definition
+
+Each progression block is defined in `src/data/progression.json` with:
+
+- `id`: Unique block identifier (BlockId type)
+- `coinsThreshold`: Coin amount required to unlock
+- `title`: Modal title shown to player
+- `body`: Description of the new feature
+- `sectionId`: Optional UI element to reveal (null for events/welcome)
+
+### Block Types
+
+<CodeGroup>
+```typescript progression.ts:12-22
+export type BlockId = 'welcome' | 'upgrades' | 'crew' | 'events' | 'quest' | 'planets' | 'research' | 'prestige';
+
+export type BlockDef = {
+  id: BlockId;
+  /** Coins threshold to unlock (welcome: 0 = first run). */
+  coinsThreshold: number;
+  title: string;
+  body: string;
+  /** Section element id to show when unlocked (welcome has no section). */
+  sectionId?: string;
+};
+```
+</CodeGroup>
+
+### Unlock Thresholds
+
+| Block | Threshold | Feature Unlocked |
+|-------|-----------|------------------|
+| Welcome | 0 | First-time tutorial |
+| Upgrades | 30 | Automation system |
+| Crew | 1,500 | Astronaut hiring |
+| Research | 12,000 | Skill tree |
+| Planets & Events | 120,000 | Expeditions & random events |
+| Quests | 250,000 | Quest system |
+| Prestige | 5,000,000 | Prestige mechanics |
+
+<Note>
+Thresholds are based on **current coins** (wallet balance), not total coins ever earned.
+</Note>
+
+## Persistent Unlocks
+
+Once a feature is unlocked by reaching its threshold, it remains permanently unlocked even if the player's coin balance drops below the threshold.
+
+<CodeGroup>
+```typescript progression.ts:72-91
+/** Which blocks are unlocked given current session. Once a block is unlocked (by reaching the coin threshold), it stays unlocked forever (persisted). */
+export function getUnlockedBlocks(session: GameSession | null): Set<BlockId> {
+  const data = loadProgression();
+  const permanent = new Set<BlockId>(data.unlockedBlocks as BlockId[]);
+  const unlocked = new Set<BlockId>(permanent);
+  if (!session) return unlocked;
+  const coins = session.player.coins.value;
+  let changed = false;
+  for (const block of PROGRESSION_BLOCKS) {
+    if (block.id === 'welcome') continue;
+    if (coins.gte(block.coinsThreshold)) {
+      unlocked.add(block.id);
+      if (!permanent.has(block.id)) {
+        data.unlockedBlocks.push(block.id);
+        changed = true;
+      }
+    }
+  }
+  if (changed) saveProgression(data);
+  return unlocked;
+}
+```
+</CodeGroup>
+
+## Modal Management
+
+The system tracks which modals have been shown to avoid repeating information:
+
+<CodeGroup>
+```typescript progression.ts:54-64
+export function getSeenModals(): Set<BlockId> {
+  return new Set(loadProgression().seenModals as BlockId[]);
+}
+
+export function markModalSeen(blockId: BlockId): void {
+  const data = loadProgression();
+  if (!data.seenModals.includes(blockId)) {
+    data.seenModals.push(blockId);
+    saveProgression(data);
+  }
+}
+```
+</CodeGroup>
+
+## Welcome Modal
+
+The welcome modal appears only on the first run when the player has 0 coins:
+
+<CodeGroup>
+```typescript progression.ts:94-97
+/** Should we show the welcome modal? Only on first run (no save = no seen modals, and we show welcome once). */
+export function shouldShowWelcome(seen: Set<BlockId>, session: GameSession | null): boolean {
+  if (!session || session.player.coins.value.gt(0)) return false;
+  return !seen.has('welcome');
+}
+```
+</CodeGroup>
+
+## Next Milestone
+
+Players can see what feature unlocks next and how many coins are needed:
+
+<CodeGroup>
+```typescript progression.ts:100-110
+/** Next block to unlock (first locked block by coin threshold), or null if all unlocked. */
+export function getNextMilestone(session: GameSession | null): { block: BlockDef; coinsNeeded: number } | null {
+  if (!session) return null;
+  const coins = session.player.coins.value;
+  const unlocked = getUnlockedBlocks(session);
+  for (const block of PROGRESSION_BLOCKS) {
+    if (block.id === 'welcome') continue;
+    if (unlocked.has(block.id)) continue;
+    return { block, coinsNeeded: block.coinsThreshold };
+  }
+  return null;
+}
+```
+</CodeGroup>
+
+## Storage
+
+Progression data is stored in localStorage under the key `stellar-miner-progression`:
+
+<CodeGroup>
+```typescript progression.ts:6-10
+type ProgressionData = {
+  seenModals: string[];
+  /** Block ids that have ever been unlocked; once shown they never disappear. */
+  unlockedBlocks: string[];
+};
+```
+</CodeGroup>
+
+## Clear Progression
+
+Progression can be reset (e.g., when clearing all game data):
+
+<CodeGroup>
+```typescript progression.ts:66-69
+export function clearProgression(): void {
+  if (typeof localStorage === 'undefined') return;
+  localStorage.removeItem(PROGRESSION_KEY);
+}
+```
+</CodeGroup>
+
+## Integration
+
+- **UI Visibility**: Tabs and sections are shown/hidden based on `getUnlockedBlocks()`
+- **Modals**: Displayed when a threshold is reached and the modal hasn't been seen
+- **Persistence**: Survives page reloads and game sessions
+- **Prestige Safe**: Unlocks persist through prestige resets
+
+<Tip>
+The progression system ensures new players aren't overwhelmed while veteran players after prestige can quickly access all features.
+</Tip>

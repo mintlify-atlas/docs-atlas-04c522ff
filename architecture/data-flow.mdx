@@ -1,0 +1,741 @@
+---
+title: "Data Flow and State Management"
+description: "How state changes propagate through Stellar Miner's architecture, from user actions to reactive UI updates"
+---
+
+Stellar Miner uses a reactive, event-driven data flow that efficiently batches updates and minimizes unnecessary DOM manipulation. Understanding this flow is key to working with the codebase.
+
+## Overview: User Action to UI Update
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant UI as Vue Component
+    participant Handler as Application Handler
+    participant Service as Domain Service
+    participant Entity as Domain Entity
+    participant EventBus as Event Bus
+    participant Store as Observable Store
+    participant Signal as Refresh Signal
+    participant RAF as requestAnimationFrame
+    
+    User->>UI: Click "Buy Upgrade"
+    UI->>Handler: handleUpgradeBuy(upgradeId)
+    Handler->>Service: upgradeService.purchaseUpgrade(...)
+    Service->>Entity: player.spendCoins(cost)
+    Service->>Entity: player.setProductionRate(newRate)
+    Service-->>Handler: UpgradePurchasedEvent
+    Handler->>EventBus: emit('upgrade_purchased', payload)
+    Handler->>Store: sessionStore.set(updatedSession)
+    Store->>Signal: notifyRefresh()
+    Signal->>RAF: Schedule refresh
+    EventBus->>Signal: notifyRefresh()
+    RAF->>UI: refreshViews() → Vue reactivity
+    UI->>User: Updated coins, production rate
+```
+
+**Key Insight:** Multiple rapid state changes (buying 10 upgrades) trigger **one batched refresh** via `requestAnimationFrame`, not 10 separate DOM updates.
+
+## Observable Stores
+
+**Location:** `src/application/observableStore.ts`, `src/application/gameState.ts`
+
+The application layer uses lightweight observable stores to emit state changes:
+
+```typescript
+type Observer<T> = (value: T) => void;
+
+export function createObservableStore<T>(initial: T) {
+  let value = initial;
+  const observers = new Set<Observer<T>>();
+  
+  return {
+    get: () => value,
+    set: (newValue: T) => {
+      value = newValue;
+      for (const fn of observers) fn(value);
+    },
+    subscribe: (fn: Observer<T>) => {
+      observers.add(fn);
+      return () => observers.delete(fn);
+    },
+  };
+}
+```
+
+### Core Observable Stores
+
+**Location:** `src/application/gameState.ts:20`
+
+```typescript
+// Main game state
+export const sessionStore = createObservableStore<GameSession | null>(null);
+
+// User settings (theme, layout, sound, etc.)
+export const settingsStore = createObservableStore<Settings>(loadSettings());
+
+// Active events with expiration times
+export const activeEventsStore = createObservableStore<ActiveEventInstance[]>([]);
+
+// Current quest state (quest, streak, timer)
+export const questStateStore = createObservableStore<QuestState>(loadQuestState());
+```
+
+**Usage Pattern:**
+
+```typescript
+// Update session state
+const session = getSession();
+session.player.addCoins(1000);
+setSession(session);  // Triggers sessionStore.set() → observers notified
+```
+
+Any code can subscribe to store changes:
+
+```typescript
+sessionStore.subscribe((newSession) => {
+  console.log('Session updated:', newSession);
+  notifyRefresh();  // Trigger UI refresh
+});
+```
+
+## Refresh Signal and Batching
+
+**Location:** `src/application/refreshSignal.ts`
+
+### The Problem
+
+Buying 10 upgrades in rapid succession calls `notifyRefresh()` 10 times. Updating the DOM 10 times causes:
+
+- Layout thrashing (repeated reflow/repaint)
+- Wasted CPU cycles
+- Janky animations
+
+### The Solution: Batched Refresh
+
+```typescript
+const listeners: Set<() => void> = new Set();
+let rafId: number | null = null;
+
+function runListeners(): void {
+  rafId = null;
+  for (const fn of listeners) fn();
+}
+
+export function subscribeRefresh(fn: () => void): Unsubscribe {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export function notifyRefresh(): void {
+  if (rafId != null) return;  // Already scheduled
+  if (typeof requestAnimationFrame !== 'undefined') {
+    rafId = requestAnimationFrame(runListeners);
+  } else {
+    runListeners();  // Fallback for Node.js tests
+  }
+}
+```
+
+**How It Works:**
+
+1. First call to `notifyRefresh()` schedules `runListeners` for next frame
+2. Subsequent calls within the same frame are **no-ops** (already scheduled)
+3. On next frame, `runListeners()` executes **once**, calling all subscribers
+4. Resets `rafId` to `null`, ready for next batch
+
+**Result:** 10 rapid `notifyRefresh()` calls → 1 DOM update.
+
+## Refresh Subscribers
+
+**Location:** `src/application/refreshSubscribers.ts`
+
+Wires observable stores and event bus to the refresh signal:
+
+```typescript
+const STATE_CHANGE_EVENTS = [
+  'upgrade_purchased',
+  'prestige',
+  'quest_claimed',
+  'planet_bought',
+  'astronaut_hired',
+] as const;
+
+export function wireRefreshSubscribers(refreshViews: RefreshViewsFn): void {
+  // Session changes trigger refresh
+  sessionStore.subscribe(() => notifyRefresh());
+  
+  // Subscribe refreshViews to the batched signal
+  subscribeRefresh(refreshViews);
+}
+
+export function wireEventBusToRefresh(): void {
+  // Domain events also trigger refresh (safety net)
+  for (const kind of STATE_CHANGE_EVENTS) {
+    subscribe(kind, () => notifyRefresh());
+  }
+}
+
+export function wireSettingsSubscribers(applySettings: ApplySettingsFn): void {
+  // Settings changes apply immediately (theme, layout)
+  settingsStore.subscribe(() => applySettings());
+}
+```
+
+**Called from:** `src/game.ts` (game bootstrap)
+
+```typescript
+wireRefreshSubscribers(refreshViews);
+wireEventBusToRefresh();
+wireSettingsSubscribers(applySettingsToUI);
+```
+
+## Lazy Panel Rendering
+
+**Location:** `src/application/lazyPanels.ts`
+
+Tab panels (Upgrades, Empire, Research, Stats) are **not rendered** until the user first visits that tab.
+
+### Hydration Tracking
+
+```typescript
+const hydratedPanels = new Set<string>();
+
+export function markPanelHydrated(id: string): void {
+  hydratedPanels.add(id);
+}
+
+export function isPanelHydrated(id: string): boolean {
+  return hydratedPanels.has(id);
+}
+
+export function resetPanelHydration(): void {
+  hydratedPanels.clear();
+}
+```
+
+### Tab Switch Logic
+
+**Location:** `src/presentation/tabs.ts`
+
+```typescript
+function switchTab(tabId: string): void {
+  // Update active tab state
+  activeTab = tabId;
+  
+  // First visit to this tab?
+  if (!isPanelHydrated(tabId)) {
+    markPanelHydrated(tabId);
+    renderPanel(tabId);  // Mount Vue component or render view
+  }
+  
+  // Show/hide tab content
+  updateTabVisibility();
+  
+  // Refresh only this panel
+  notifyRefresh();
+}
+```
+
+### Refresh Views with Lazy Loading
+
+**Location:** `src/game.ts`
+
+```typescript
+function createRefreshViews(): RefreshViewsFn {
+  return () => {
+    saveSession();  // Auto-save (throttled separately)
+    updateStats();  // Update stats display
+    
+    // Only refresh hydrated panels
+    if (isPanelHydrated('upgrades')) refreshUpgradesPanel();
+    if (isPanelHydrated('empire')) refreshEmpirePanel();
+    if (isPanelHydrated('research')) refreshResearchPanel();
+    if (isPanelHydrated('stats')) refreshStatsPanel();
+    // Mine panel (default tab) is always hydrated
+    refreshMinePanel();
+  };
+}
+```
+
+**Benefit:** Opening the game and staying on the Mine tab **never renders** Upgrades, Empire, Research, or Stats panels—saving CPU and memory.
+
+## Example Flow: Purchase Upgrade
+
+Let's trace a complete data flow for buying an upgrade.
+
+### Step 1: User Interaction
+
+**Location:** `src/presentation/panels/UpgradesPanel.vue`
+
+```vue
+<script setup>
+import { handleUpgradeBuy } from '../../application/handlers.js';
+
+function buyUpgrade(upgradeId: string) {
+  handleUpgradeBuy(upgradeId, 1);
+}
+</script>
+
+<template>
+  <button @click="buyUpgrade('mining-robot-1')">
+    Buy Mining Robot
+  </button>
+</template>
+```
+
+### Step 2: Application Handler
+
+**Location:** `src/application/handlersUpgrade.ts`
+
+```typescript
+export function handleUpgradeBuy(
+  upgradeId: string,
+  count: number = 1,
+  targetPlanet?: Planet | null
+): void {
+  const session = getSession();
+  const player = session.player;
+  const def = UPGRADE_CATALOG.find((u) => u.id === upgradeId);
+  if (!def) return;
+  
+  // Get modifiers from research, planet affinity, etc.
+  const affinity = getUpgradeAffinity(targetPlanet, def.affinityType);
+  const installMs = getInstallDurationMs(upgradeId, def.tier);
+  const hasFreeSlot = getEffectiveHasFreeSlot();
+  
+  let purchasedCount = 0;
+  for (let i = 0; i < count; i++) {
+    const upgrade = createUpgrade(def, player);
+    
+    // Call domain service
+    const event = upgradeService.purchaseUpgrade(
+      player,
+      upgrade,
+      targetPlanet,
+      affinity,
+      hasFreeSlot,
+      installMs,
+      Date.now()
+    );
+    
+    if (event) {
+      purchasedCount++;
+      emit('upgrade_purchased', { upgradeId, planetId: targetPlanet?.id });
+    } else {
+      break;  // Can't afford more
+    }
+  }
+  
+  if (purchasedCount > 0) {
+    // Update observable store (triggers subscribers)
+    setSession(session);
+    
+    // UI feedback
+    if (purchasedCount < count) {
+      getPresentationPort().showToast(
+        `Purchased ${purchasedCount} of ${count} upgrades`,
+        'warning'
+      );
+    }
+  }
+}
+```
+
+### Step 3: Domain Service
+
+**Location:** `src/domain/services/UpgradeService.ts:15`
+
+```typescript
+purchaseUpgrade(
+  player: Player,
+  upgrade: Upgrade,
+  targetPlanet?: Planet | null,
+  productionMultiplier: number = 1,
+  hasFreeSlot?: (planet: Planet) => boolean,
+  installDurationMs: number = 0,
+  nowMs: number = 0
+): DomainEvent | null {
+  // Validate cost
+  if (!player.coins.gte(upgrade.cost)) return null;
+  
+  // Find planet with free slot
+  const slotCheck = hasFreeSlot ?? ((p: Planet) => p.hasFreeSlot());
+  let planet: Planet | null;
+  if (targetPlanet != null && player.planets.includes(targetPlanet)) {
+    planet = upgrade.usesSlot ? (slotCheck(targetPlanet) ? targetPlanet : null) : targetPlanet;
+  } else {
+    planet = upgrade.usesSlot ? (player.planets.find((p) => slotCheck(p)) ?? null) : (player.planets[0] ?? null);
+  }
+  if (!planet) return null;
+  
+  // Apply purchase
+  player.spendCoins(upgrade.cost);
+  const rate = upgrade.effect.coinsPerSecond.mul(productionMultiplier);
+  
+  if (installDurationMs > 0) {
+    // Queue for installation
+    planet.addInstallingUpgrade(upgrade, nowMs, nowMs + installDurationMs, rate);
+  } else {
+    // Instant install
+    planet.addUpgrade(upgrade);
+    player.setProductionRate(player.productionRate.add(rate));
+  }
+  
+  return createUpgradePurchased(player.id, upgrade.id);
+}
+```
+
+### Step 4: State Update and Event Emission
+
+Back in the handler:
+
+```typescript
+// Emit domain event
+emit('upgrade_purchased', { upgradeId, planetId: targetPlanet?.id });
+
+// Update session (triggers sessionStore subscribers)
+setSession(session);
+```
+
+### Step 5: Observable Store Notification
+
+**Location:** `src/application/gameState.ts:129`
+
+```typescript
+export function setSession(s: GameSession): void {
+  session = s;
+  sessionStore.set(s);  // Calls all subscribers
+}
+```
+
+SessionStore subscribers (from `wireRefreshSubscribers`):
+
+```typescript
+sessionStore.subscribe(() => notifyRefresh());
+```
+
+### Step 6: Event Bus Triggers Refresh
+
+**Location:** `src/application/refreshSubscribers.ts:28`
+
+```typescript
+subscribe('upgrade_purchased', () => notifyRefresh());
+```
+
+Both `sessionStore.set()` and `emit('upgrade_purchased')` call `notifyRefresh()`. Due to batching, only **one** `requestAnimationFrame` is scheduled.
+
+### Step 7: Batched Refresh Executes
+
+On the next animation frame:
+
+```typescript
+function runListeners(): void {
+  rafId = null;
+  for (const fn of listeners) fn();  // Calls refreshViews()
+}
+```
+
+`refreshViews()` (from `src/game.ts`):
+
+```typescript
+function refreshViews(): void {
+  saveSession();  // Auto-save (throttled to max 1/3s)
+  updateStats();  // Update stats display
+  
+  // Refresh only hydrated panels
+  if (isPanelHydrated('upgrades')) {
+    refreshUpgradesPanel();  // Re-render upgrade list
+  }
+  if (isPanelHydrated('empire')) {
+    refreshEmpirePanel();  // Update production breakdown
+  }
+  // ... other panels
+}
+```
+
+### Step 8: Vue Reactivity
+
+Vue components using Pinia stores are **automatically reactive**:
+
+```typescript
+// src/presentation/stores/gameState.ts
+export const useGameStateStore = defineStore('gameState', () => {
+  const session = ref<GameSession | null>(sessionStore.get());
+  
+  sessionStore.subscribe((s) => {
+    session.value = s;  // Triggers Vue reactivity
+  });
+  
+  return { session };
+});
+```
+
+Components using this store:
+
+```vue
+<script setup>
+import { useGameStateStore } from '../stores/gameState.js';
+
+const gameState = useGameStateStore();
+const coins = computed(() => gameState.session?.player.coins.value.toString() ?? '0');
+</script>
+
+<template>
+  <div>{{ coins }} coins</div>  <!-- Auto-updates -->
+</template>
+```
+
+## State Flow Diagram
+
+```mermaid
+flowchart TB
+    subgraph "User Action"
+        Click[Click Buy Upgrade]
+    end
+    
+    subgraph "Presentation Layer"
+        Vue[Vue Component]
+    end
+    
+    subgraph "Application Layer"
+        Handler[handleUpgradeBuy]
+        SessionStore[sessionStore.set]
+        EventBus[emit upgrade_purchased]
+        RefreshSignal[notifyRefresh]
+    end
+    
+    subgraph "Domain Layer"
+        Service[UpgradeService]
+        Player[Player Entity]
+    end
+    
+    subgraph "Refresh Pipeline"
+        RAF[requestAnimationFrame]
+        Subscribers[Refresh Subscribers]
+        Views[refreshViews]
+    end
+    
+    subgraph "UI Update"
+        VueReact[Vue Reactivity]
+        DOM[DOM Update]
+    end
+    
+    Click --> Vue
+    Vue --> Handler
+    Handler --> Service
+    Service --> Player
+    Service --> Handler
+    Handler --> SessionStore
+    Handler --> EventBus
+    SessionStore --> RefreshSignal
+    EventBus --> RefreshSignal
+    RefreshSignal --> RAF
+    RAF --> Subscribers
+    Subscribers --> Views
+    Views --> VueReact
+    VueReact --> DOM
+    DOM --> Click
+    
+    style RefreshSignal fill:#FFD700
+    style RAF fill:#FFD700
+```
+
+## Game Loop and Passive Production
+
+The game loop runs on `setInterval` for passive coin generation:
+
+**Location:** `src/game.ts`
+
+```typescript
+function gameLoop(): void {
+  const now = Date.now();
+  const session = getSession();
+  const player = session.player;
+  
+  // Calculate passive production
+  const deltaMs = now - lastLoopTime;
+  const deltaSec = deltaMs / 1000;
+  const eventMult = getEventMultiplier();  // From active events
+  const researchMult = getResearchProductionMultiplier();
+  const setMult = getSetBonusMultiplier();
+  
+  const production = player.effectiveProductionRate
+    .mul(eventMult)
+    .mul(researchMult)
+    .mul(setMult)
+    .mul(deltaSec);
+  
+  player.addCoins(production);
+  addRunCoins(production.toNumber());
+  
+  // Tick installing upgrades
+  for (const planet of player.planets) {
+    const rates = planet.tickInstallations(now);
+    for (const rate of rates) {
+      player.setProductionRate(player.productionRate.add(rate));
+    }
+  }
+  
+  // Tick uninstalling upgrades
+  for (const planet of player.planets) {
+    const removed = planet.tickUninstallations(now);
+    for (const upgrade of removed) {
+      // Refund coins and crew
+      // ...
+    }
+  }
+  
+  // Check quest progress, milestones, achievements
+  checkQuestProgress();
+  checkMilestones();
+  checkAchievements();
+  
+  // Trigger random events (if due)
+  if (now >= getNextEventAt()) {
+    triggerRandomEvent();
+  }
+  
+  // Expedition completion
+  completeExpeditionIfDue(now);
+  
+  lastLoopTime = now;
+  
+  // Trigger refresh (batched)
+  notifyRefresh();
+}
+
+setInterval(gameLoop, 100);  // 10 FPS
+```
+
+The loop calls `notifyRefresh()` every 100ms, but due to batching, the actual DOM update happens at most **60 FPS** (limited by `requestAnimationFrame`).
+
+## Performance Optimizations
+
+<CardGroup cols={2}>
+  <Card title="Batched Refresh" icon="layer-group">
+    Multiple rapid state changes → one DOM update per frame. Uses `requestAnimationFrame` to coalesce calls.
+  </Card>
+  <Card title="Lazy Panels" icon="eye-slash">
+    Tab panels only render when first visited. Saves CPU/memory for players who don't visit all tabs.
+  </Card>
+  <Card title="Observable Stores" icon="bell">
+    Lightweight pub/sub without framework dependencies. Minimal overhead compared to full reactive systems.
+  </Card>
+  <Card title="Throttled Auto-Save" icon="floppy-disk">
+    Save to localStorage max once per 3 seconds, even if state changes more frequently.
+  </Card>
+  <Card title="Idle Callback for Stats" icon="chart-bar">
+    Statistics section updates use `requestIdleCallback` to avoid blocking main thread.
+  </Card>
+  <Card title="Decimal Math" icon="calculator">
+    `break_infinity.js` for arbitrary precision without BigInt (better browser support, faster for game math).
+  </Card>
+</CardGroup>
+
+## Stats History Optimization
+
+**Location:** `src/infrastructure/SaveLoadService.ts` (offline progress), `src/game.ts` (stats tracking)
+
+Stats history (for charts) is **only written to localStorage when a new point is recorded**, not on every save:
+
+```typescript
+function updateStatsHistory(): void {
+  const now = Date.now();
+  const history = getStatsHistory();
+  const lastPoint = history[history.length - 1];
+  
+  // Only add new point if enough time has passed
+  if (!lastPoint || now - lastPoint.timestamp > STATS_INTERVAL_MS) {
+    const player = getSession().player;
+    history.push({
+      timestamp: now,
+      coins: player.coins.value.toNumber(),
+      productionRate: player.effectiveProductionRate.toNumber(),
+    });
+    
+    // Trim old points (keep last 100)
+    if (history.length > 100) history.shift();
+    
+    // Write to localStorage (only when changed)
+    localStorage.setItem(STATS_HISTORY_STORAGE_KEY, JSON.stringify(history));
+  }
+}
+```
+
+This reduces localStorage writes from **~300/minute** (every game loop) to **~12/minute** (one per 5 seconds).
+
+## Event Bus vs. Observable Stores
+
+**When to use each:**
+
+### Event Bus
+
+**Location:** `src/application/eventBus.ts`
+
+- **One-time notifications** of domain events
+- **Multiple subscribers** that need to react independently
+- **Analytics, achievements, logging**
+
+Example:
+
+```typescript
+subscribe('prestige', ({ level }) => {
+  console.log(`Prestige level ${level}`);
+  trackAnalytics('prestige', { level });
+  checkAchievements();
+});
+```
+
+### Observable Stores
+
+**Location:** `src/application/gameState.ts`
+
+- **State changes** that need to propagate to UI
+- **Reactive data** that multiple components read
+- **Settings, session, quest state**
+
+Example:
+
+```typescript
+sessionStore.subscribe((session) => {
+  updateUI(session);
+  notifyRefresh();
+});
+```
+
+**Rule of Thumb:** Events are verbs (something happened), stores are nouns (current state).
+
+## Debugging State Flow
+
+To trace state changes, enable debugging in the browser console:
+
+```typescript
+// Add to src/application/gameState.ts
+sessionStore.subscribe((session) => {
+  console.log('Session updated:', session);
+});
+
+// Add to src/application/refreshSignal.ts
+export function notifyRefresh(): void {
+  console.log('Refresh scheduled');
+  if (rafId != null) {
+    console.log('  (batched - already scheduled)');
+    return;
+  }
+  // ...
+}
+```
+
+Or use the Vue DevTools Pinia plugin to inspect store changes in real-time.
+
+## Further Reading
+
+<CardGroup cols={2}>
+  <Card title="DDD Structure" href="/architecture/ddd-structure">
+    Domain entities, aggregates, and value objects
+  </Card>
+  <Card title="Application Layers" href="/architecture/layers">
+    Detailed breakdown of all architectural layers
+  </Card>
+</CardGroup>

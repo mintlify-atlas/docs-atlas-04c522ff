@@ -1,0 +1,381 @@
+---
+title: Quest System
+description: Dynamic objectives, streak bonuses, and adaptive difficulty
+---
+
+## Overview
+
+Quests are optional objectives that reward bonus coins upon completion. The quest system generates adaptive challenges based on your current progression, ensuring goals are always achievable but meaningful.
+
+## Unlock & Access
+
+**Unlock threshold**: **250,000 coins** (current wallet)
+
+From `progression.json:quests`
+
+After unlocking, the quest block appears in:
+- **Empire tab** (main quest display)
+- **Dashboard tab** (quick view)
+
+## Quest Generation
+
+A new quest is generated:
+1. **On first unlock** (when reaching 250k coins)
+2. **After claiming** the previous quest
+3. **On prestige** (new run = new quest)
+
+### Adaptive Difficulty
+
+Quest targets are **gated by progression** to ensure they're the "next step":
+
+- Uses `totalCoinsEver`, `prestigeLevel`, and current stats
+- Targets are from 1-3 steps ahead of current values
+- Never offers targets far beyond reach (e.g., no 1M coin quest when you have 10K total ever)
+
+From `quests.ts:getAllowableTargets()`:
+```typescript
+const NEXT_TARGETS_COUNT = 3;
+const MAX_JUMP_MULT = 10;
+const ASTRONAUT_STEPS_AHEAD = 2;
+```
+
+## Quest Types
+
+11 quest types with varying weights. Config in `gameConfig.json:questGeneration`.
+
+<AccordionGroup>
+  <Accordion title="Coins Quest" icon="coins">
+    **Objective**: Reach X coins in your wallet
+    
+    **Targets**: 2,000 / 20,000 / 200,000 / 2M / 20M / 100M / 500M
+    
+    **Reward Formula**:
+    ```
+    reward = 600 + target × 0.35
+    ```
+    
+    Example: Reach 200,000 coins → reward ~70,600 ⬡
+  </Accordion>
+
+  <Accordion title="Production Quest" icon="chart-line">
+    **Objective**: Reach X coins/second production
+    
+    **Targets**: 15 / 80 / 500 / 3,000 / 20,000 / 100,000 / 500,000
+    
+    **Reward Formula**:
+    ```
+    reward = 250 + target × 1.8
+    ```
+    
+    Example: Reach 500 ⬡/s → reward ~1,150 ⬡
+  </Accordion>
+
+  <Accordion title="Upgrade Quest" icon="gear">
+    **Objective**: Own N copies of a specific upgrade (from tiers 1-3)
+    
+    **Count Range**: 1-3 copies
+    
+    **Reward Formula**:
+    ```
+    reward = 600 + upgradeCost × count × 0.22
+    ```
+    
+    Example: Own 3× Drill Mk.I (cost 600) → reward ~996 ⬡
+  </Accordion>
+
+  <Accordion title="Astronauts Quest" icon="user-astronaut">
+    **Objective**: Have X total astronauts
+    
+    **Targets**: 1 / 3 / 6 / 12 / 25 / 50
+    
+    **Reward Formula**:
+    ```
+    reward = 1,200 + target × 280
+    ```
+    
+    Example: Hire 6 astronauts → reward ~2,880 ⬡
+  </Accordion>
+
+  <Accordion title="Prestige Today Quest" icon="trophy">
+    **Objective**: Prestige N times today (same calendar day)
+    
+    **Targets**: 1 / 2 / 3
+    
+    **Unlock**: Only available if you've prestiged at least once
+    
+    **Reward Formula**:
+    ```
+    reward = 2,500 + target × 1,800
+    ```
+    
+    Example: Prestige 2 times today → reward ~6,100 ⬡
+  </Accordion>
+
+  <Accordion title="Combo Tier Quest" icon="fire">
+    **Objective**: Reach a specific combo multiplier
+    
+    **Targets**: 1.15× (Hot) / 1.25× (On fire) / 1.35× (Unstoppable)
+    
+    **Reward**: 1,000 ⬡ (flat)
+    
+    Requires rapid clicking to build and maintain combo.
+  </Accordion>
+
+  <Accordion title="Events Triggered Quest" icon="bolt">
+    **Objective**: Trigger N events in the current run
+    
+    **Targets**: 3 / 7 / 15 / 25
+    
+    **Reward Formula**:
+    ```
+    reward = 600 + target × 350
+    ```
+    
+    Example: Trigger 7 events → reward ~3,050 ⬡
+  </Accordion>
+
+  <Accordion title="Tier 1 Set Quest" icon="th">
+    **Objective**: Own at least 1 copy of every tier-1 upgrade
+    
+    **Reward**: 2,000 ⬡ (flat)
+    
+    Encourages diversification of early upgrades.
+  </Accordion>
+
+  <Accordion title="Mega Combo Quest" icon="bolt-lightning">
+    **Objective**: Reach Mega combo tier (×1.55)
+    
+    **Reward**: 1,800 ⬡ (flat)
+    
+    Requires 26+ rapid clicks within combo window.
+  </Accordion>
+
+  <Accordion title="Discover New System Planet" icon="globe">
+    **Objective**: Discover a planet in a new solar system
+    
+    **Reward**: 2,200 ⬡ (flat)
+    
+    Unlocked when you have planets in an existing system.
+  </Accordion>
+
+  <Accordion title="Survive Negative Events" icon="shield">
+    **Objective**: Endure N negative events
+    
+    **Targets**: 2 / 3 / 5
+    
+    **Reward Formula**:
+    ```
+    reward = 500 + target × 400
+    ```
+    
+    Example: Survive 3 negative events → reward ~1,700 ⬡
+  </Accordion>
+</AccordionGroup>
+
+## Streak System
+
+### Mechanics
+
+<Steps>
+  <Step title="Complete Quest">
+    Reach the quest objective. Quest UI updates to show "Ready to Claim".
+  </Step>
+  
+  <Step title="Claim Within Window">
+    Click **Claim** within **5 minutes** (300,000ms) of completion.
+    
+    Config: `streakWindowMs: 300000` in `gameConfig.json:quest`
+  </Step>
+  
+  <Step title="Build Streak">
+    Claiming on time increments your streak by 1.
+    
+    **Max streak**: 3 (`streakMax: 3`)
+  </Step>
+  
+  <Step title="Streak Bonus">
+    Each streak level adds **+12%** to the quest reward.
+    
+    Config: `streakBonusPerLevel: 0.12`
+  </Step>
+</Steps>
+
+### Streak Bonuses
+
+| Streak Level | Bonus | Total Multiplier |
+|--------------|-------|------------------|
+| 0 (no streak)| +0%   | ×1.00            |
+| 1            | +12%  | ×1.12            |
+| 2            | +24%  | ×1.24            |
+| 3 (max)      | +36%  | ×1.36            |
+
+**Example**:
+- Base reward: 10,000 ⬡
+- Streak 3: 10,000 × 1.36 = **13,600 ⬡**
+
+<Warning>
+If you don't claim within **5 minutes** of completion, your streak **resets to 0**. Plan your quests accordingly!
+</Warning>
+
+### Streak Persistence
+
+Streak is stored in localStorage:
+- **Key**: `stellar-miner-quest-streak`
+- **Resets on**: Late claim (outside window), prestige (optional)
+- **Persists across**: Sessions, page reloads
+
+## Quest State
+
+From `questState.ts`:
+
+```typescript
+interface Quest {
+  id: string;              // Generated quest ID
+  type: QuestType;         // e.g., 'coins', 'production', 'astronauts'
+  target: number;          // Objective value
+  targetId?: string;       // For upgrade quests, the upgrade ID
+  reward: number;          // Base reward (before streak)
+  storyHook?: string;      // Flavor text (optional)
+}
+
+interface QuestState {
+  quest: Quest | null;     // Current active quest
+}
+```
+
+### Quest Progress
+
+Checked in real-time by `getQuestProgress()` in `quests.ts`:
+
+```typescript
+interface QuestProgress {
+  current: number;   // Current value (e.g., 5 astronauts)
+  target: number;    // Target value (e.g., 6 astronauts)
+  done: boolean;     // Whether objective is met
+}
+```
+
+UI binds to this to show progress bars and "Claim" button state.
+
+## Flavor Text
+
+Quests can have **story hooks** for immersion. From `questFlavor.json`:
+
+```json
+{
+  "coins": [
+    "A mysterious trader offers rare tech if you bring enough credits.",
+    "The Consortium has placed a bounty. Collect the coins."
+  ],
+  "astronauts": [
+    "A nearby station is overcrowded. Offer positions on your crew.",
+    "Skilled workers are flooding the job market. Hire now!"
+  ]
+}
+```
+
+Randomly selected on quest generation.
+
+## Claiming Rewards
+
+Handler: `handleClaimQuest()` in `handlersQuest.ts`
+
+<Steps>
+  <Step title="Validate">
+    Check quest is completed (`done: true`).
+  </Step>
+  
+  <Step title="Calculate Reward">
+    ```
+    finalReward = baseReward × (1 + streakLevel × 0.12)
+    ```
+  </Step>
+  
+  <Step title="Award Coins">
+    Add coins to player wallet.
+  </Step>
+  
+  <Step title="Update Streak">
+    If claimed within window: increment streak (cap 3)
+    
+    If claimed late: reset streak to 0
+  </Step>
+  
+  <Step title="Generate Next Quest">
+    Immediately generate a new quest based on updated progression.
+  </Step>
+  
+  <Step title="Emit Event">
+    Fire `quest_claimed` event for achievements and stats.
+  </Step>
+</Steps>
+
+## Achievements
+
+Quest-related achievements:
+
+- **Quest Master**: Claim 10 / 25 / 50 / 100 quests
+- **Streak Master**: Reach streak level 3
+- **Perfect Streak**: Claim 10 quests in a row with max streak
+
+From `achievements.json`
+
+## Source Code References
+
+<CardGroup cols={2}>
+  <Card title="quests.ts" icon="code">
+    Quest generation, target gating, progress calculation, allowable targets
+    
+    `src/application/quests.ts`
+  </Card>
+  
+  <Card title="questState.ts" icon="state">
+    Quest state type definitions, storage, snapshot
+    
+    `src/application/questState.ts`
+  </Card>
+  
+  <Card title="handlersQuest.ts" icon="hand">
+    Claim handler, streak logic, reward calculation
+    
+    `src/application/handlersQuest.ts`
+  </Card>
+  
+  <Card title="gameConfig.json" icon="gear">
+    Quest generation config: types, weights, targets, rewards
+    
+    `src/data/gameConfig.json:questGeneration`
+  </Card>
+  
+  <Card title="questFlavor.json" icon="book">
+    Flavor text for quest story hooks
+    
+    `src/data/questFlavor.json`
+  </Card>
+</CardGroup>
+
+## Strategy Tips
+
+<Steps>
+  <Step title="Monitor Progress">
+    Keep the Empire tab open to see real-time quest progress.
+  </Step>
+  
+  <Step title="Time Your Claims">
+    Complete quests just before claiming to maximize streak window usage.
+  </Step>
+  
+  <Step title="Build Streak Early">
+    Prioritize easy quests early in a run to build streak before harder ones.
+  </Step>
+  
+  <Step title="Don't Ignore Streaks">
+    36% bonus at streak 3 is significant—set a timer if needed!
+  </Step>
+</Steps>
+
+## Related Systems
+
+- [Mining Mechanics](/mechanics/mining) - Combo tier quests
+- [Crew & Planets](/mechanics/crew-and-planets) - Astronaut and planet quests
+- [Events](/mechanics/events) - Events triggered quest type

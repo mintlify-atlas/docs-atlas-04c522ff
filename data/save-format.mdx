@@ -1,0 +1,717 @@
+---
+title: 'Save File Format'
+description: 'Session serialization schema and save/load data structures'
+---
+
+## Overview
+
+The save file format defines how game state is serialized to localStorage and exported/imported by players. The system supports large numbers (via string serialization), offline progress calculation, and versioning.
+
+**Source File**: `src/infrastructure/SaveLoadService.ts`
+
+**Deserializer**: `src/application/sessionSerialization.ts`
+
+## Save Flow Architecture
+
+```mermaid
+flowchart LR
+  subgraph Runtime
+    GS[GameSession]
+  end
+  
+  subgraph SaveLoadService
+    Serialize[serialize]
+    Validate[isSavedSession]
+    Deserialize[deserialize]
+  end
+  
+  subgraph Storage
+    LS[localStorage]
+    Export[JSON file]
+  end
+  
+  GS -->|save every 3s| Serialize
+  Serialize --> SavedSession[SavedSession]
+  SavedSession --> LS
+  SavedSession --> Export
+  
+  LS -->|load/import| Validate
+  Export -->|import| Validate
+  Validate -->|valid| Deserialize
+  Deserialize --> GS
+```
+
+## Constants
+
+<ResponseField name="SAVE_VERSION" type="number" default="1">
+  Current save format version. Used for migration logic.
+</ResponseField>
+
+<ResponseField name="SESSION_STORAGE_KEY" type="string" default="'stellar-miner-session'">
+  localStorage key for main save data
+</ResponseField>
+
+<ResponseField name="LAST_SAVE_KEY" type="string" default="'stellar-miner-last-save'">
+  localStorage key for last save timestamp (used for offline progress)
+</ResponseField>
+
+## SavedSession Schema
+
+Root save file structure:
+
+<ResponseField name="version" type="number">
+  Save format version number.
+  
+  - If missing: treated as version 0 (legacy)
+  - If greater than `SAVE_VERSION`: load fails with error
+</ResponseField>
+
+<ResponseField name="id" type="string" required>
+  Unique session identifier (UUID)
+</ResponseField>
+
+<ResponseField name="player" type="object" required>
+  Player state object. See Player Schema below.
+</ResponseField>
+
+<ResponseField name="activeEvents" type="array" required>
+  Currently active events:
+  ```typescript
+  {
+    id: string;        // Event ID
+    name: string;      // Display name
+    effect: {
+      multiplier: number;
+      durationMs: number;
+    }
+  }[]
+  ```
+</ResponseField>
+
+<ResponseField name="runStats" type="object">
+  Run-scoped statistics (reset on prestige). See RunStats Schema.
+</ResponseField>
+
+<ResponseField name="discoveredEventIds" type="string[]">
+  Array of event IDs encountered this run
+</ResponseField>
+
+<ResponseField name="discoveredSetIds" type="string[]">
+  Array of module set bonus IDs discovered
+</ResponseField>
+
+<ResponseField name="codexUnlocks" type="array">
+  Codex entries unlocked:
+  ```typescript
+  {
+    id: string;   // Entry ID
+    at: number;   // Unlock timestamp
+  }[]
+  ```
+</ResponseField>
+
+<ResponseField name="narratorShown" type="string[]">
+  Narrator dialogue IDs that have been displayed
+</ResponseField>
+
+<ResponseField name="expedition" type="object">
+  Current active expedition. See Expedition Schema.
+</ResponseField>
+
+<ResponseField name="unlockedResearch" type="string[]">
+  Research node IDs unlocked (restored on import)
+</ResponseField>
+
+<ResponseField name="researchProgress" type="object">
+  Research progress tracking:
+  ```typescript
+  {
+    researchData: number;  // Research data currency
+    nodeProgress: {
+      [nodeId: string]: {
+        failures: number;  // Failure count for pity system
+      }
+    }
+  }
+  ```
+</ResponseField>
+
+<ResponseField name="prestigeResearchPoints" type="number">
+  Prestige-persistent research points
+</ResponseField>
+
+## Player Schema
+
+<ResponseField name="id" type="string" required>
+  Player identifier (UUID)
+</ResponseField>
+
+<ResponseField name="coins" type="number | string" required>
+  Current coins.
+  
+  Stored as string for large numbers (break_infinity.js support)
+</ResponseField>
+
+<ResponseField name="productionRate" type="number | string" required>
+  Base production rate from installed modules.
+  
+  Stored as string for large numbers
+</ResponseField>
+
+<ResponseField name="planets" type="array">
+  Array of owned planets. See Planet Schema.
+</ResponseField>
+
+<ResponseField name="upgrades" type="array">
+  **Legacy field**: Flat upgrade list (before planets feature)
+</ResponseField>
+
+<ResponseField name="artifacts" type="array" required>
+  Unlocked artifacts:
+  ```typescript
+  {
+    id: string;
+    name: string;
+    effect: unknown;     // Artifact-specific effect data
+    isActive: boolean;   // Currently equipped
+  }[]
+  ```
+</ResponseField>
+
+<ResponseField name="prestigeLevel" type="number" required>
+  Current prestige level (persistent across runs)
+</ResponseField>
+
+<ResponseField name="prestigePlanetBonus" type="number">
+  Cumulative planet discovery bonus.
+  
+  Formula: +1% per planet discovered at each prestige
+</ResponseField>
+
+<ResponseField name="prestigeResearchBonus" type="number">
+  Cumulative research node bonus.
+  
+  Formula: +0.5% per research node at each prestige
+</ResponseField>
+
+<ResponseField name="prestigeRunChoiceId" type="string | null">
+  Active prestige run choice ID (optional run modifier)
+</ResponseField>
+
+<ResponseField name="totalCoinsEver" type="number | string" required>
+  Lifetime coins earned (persistent, never decreases)
+</ResponseField>
+
+<ResponseField name="astronautCount" type="number">
+  **Legacy field**: Total crew count (use `crewByRole` when present)
+</ResponseField>
+
+<ResponseField name="crewByRole" type="object">
+  Crew count by role:
+  ```typescript
+  {
+    astronaut?: number;
+    miner?: number;
+    scientist?: number;
+    pilot?: number;
+    medic?: number;
+    engineer?: number;
+  }
+  ```
+</ResponseField>
+
+<ResponseField name="crewAssignedToEquipment" type="number">
+  Crew currently assigned to modules that require crew
+</ResponseField>
+
+<ResponseField name="veteranCount" type="number">
+  Expedition survivors (provides production bonus)
+</ResponseField>
+
+## Planet Schema
+
+<ResponseField name="id" type="string" required>
+  Planet identifier (UUID)
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Planet name (used for type derivation and UI)
+</ResponseField>
+
+<ResponseField name="maxUpgrades" type="number" required>
+  Maximum slots available (base + expansions)
+</ResponseField>
+
+<ResponseField name="upgrades" type="array" required>
+  Installed modules. See Upgrade Schema.
+</ResponseField>
+
+<ResponseField name="housing" type="number">
+  Number of housing modules installed.
+  
+  Each provides +2 crew capacity
+</ResponseField>
+
+<ResponseField name="assignedCrew" type="number">
+  Crew assigned to this planet (future feature)
+</ResponseField>
+
+<ResponseField name="visualSeed" type="number">
+  Random seed for procedural planet visuals
+</ResponseField>
+
+<ResponseField name="installingUpgrades" type="array">
+  Modules currently being installed. See InstallingUpgrade Schema.
+</ResponseField>
+
+<ResponseField name="uninstallingUpgrades" type="array">
+  Modules currently being uninstalled. See UninstallingUpgrade Schema.
+</ResponseField>
+
+<ResponseField name="discoveryFlavor" type="string">
+  Flavor text shown when planet was discovered
+</ResponseField>
+
+## Upgrade Schema
+
+<ResponseField name="id" type="string" required>
+  Module ID (from modules.json)
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Display name
+</ResponseField>
+
+<ResponseField name="cost" type="number | string" required>
+  Cost paid for this copy (for display/statistics)
+</ResponseField>
+
+<ResponseField name="effect" type="object" required>
+  Effect details:
+  ```typescript
+  {
+    coinsPerSecond: number | string;
+  }
+  ```
+</ResponseField>
+
+## InstallingUpgrade Schema
+
+<ResponseField name="upgrade" type="object" required>
+  Upgrade being installed (uses Upgrade schema)
+</ResponseField>
+
+<ResponseField name="startAt" type="number">
+  Installation start timestamp (milliseconds)
+</ResponseField>
+
+<ResponseField name="endsAt" type="number" required>
+  Installation completion timestamp (milliseconds)
+</ResponseField>
+
+<ResponseField name="rateToAdd" type="number | string" required>
+  Production to add when installation completes
+</ResponseField>
+
+## UninstallingUpgrade Schema
+
+<ResponseField name="upgradeId" type="string" required>
+  ID of module being uninstalled
+</ResponseField>
+
+<ResponseField name="startAt" type="number">
+  Uninstallation start timestamp
+</ResponseField>
+
+<ResponseField name="endsAt" type="number" required>
+  Uninstallation completion timestamp
+</ResponseField>
+
+## RunStats Schema
+
+Run-specific statistics (reset on prestige):
+
+<ResponseField name="runStartTime" type="number">
+  Run start timestamp (milliseconds)
+</ResponseField>
+
+<ResponseField name="runCoinsEarned" type="number">
+  Coins earned during this run
+</ResponseField>
+
+<ResponseField name="runQuestsClaimed" type="number">
+  Quests completed this run
+</ResponseField>
+
+<ResponseField name="runEventsTriggered" type="number">
+  Events triggered this run
+</ResponseField>
+
+<ResponseField name="runMaxComboMult" type="number">
+  Highest combo multiplier achieved
+</ResponseField>
+
+<ResponseField name="runNewSystemDiscoveries" type="number">
+  New solar systems discovered
+</ResponseField>
+
+<ResponseField name="runConsecutiveNegativeSurvived" type="number">
+  Current streak of surviving negative events
+</ResponseField>
+
+<ResponseField name="runMaxConsecutiveNegativeSurvived" type="number">
+  Best streak of surviving negative events
+</ResponseField>
+
+## Expedition Schema
+
+<ResponseField name="endsAt" type="number" required>
+  Expedition completion timestamp (milliseconds)
+</ResponseField>
+
+<ResponseField name="composition" type="object" required>
+  Crew sent on expedition:
+  ```typescript
+  Record<string, number>  // Role -> count
+  ```
+</ResponseField>
+
+<ResponseField name="durationMs" type="number" required>
+  Expedition duration (milliseconds)
+</ResponseField>
+
+<ResponseField name="difficulty" type="string">
+  Difficulty level: `easy`, `medium`, `hard`
+</ResponseField>
+
+<ResponseField name="type" type="string">
+  Mission type: `scout`, `mining`, `rescue`
+  
+  Omitted in legacy saves (treated as `mining`)
+</ResponseField>
+
+## Example Save File
+
+<CodeGroup>
+```json Minimal Save
+{
+  "version": 1,
+  "id": "session-abc123",
+  "player": {
+    "id": "player-xyz789",
+    "coins": "1500000",
+    "productionRate": "250",
+    "planets": [
+      {
+        "id": "planet-1",
+        "name": "Kepler-442b",
+        "maxUpgrades": 6,
+        "upgrades": [
+          {
+            "id": "mining-robot",
+            "name": "Mining Robot",
+            "cost": "50",
+            "effect": { "coinsPerSecond": "0.5" }
+          },
+          {
+            "id": "drill-mk1",
+            "name": "Drill Mk.I",
+            "cost": "600",
+            "effect": { "coinsPerSecond": "6" }
+          }
+        ],
+        "housing": 1,
+        "visualSeed": 12345
+      }
+    ],
+    "artifacts": [],
+    "prestigeLevel": 0,
+    "totalCoinsEver": "2000000",
+    "crewByRole": {
+      "astronaut": 3,
+      "miner": 2
+    }
+  },
+  "activeEvents": []
+}
+```
+
+```json With Active Systems
+{
+  "version": 1,
+  "id": "session-def456",
+  "player": {
+    "id": "player-uvw123",
+    "coins": "5e12",
+    "productionRate": "8.5e11",
+    "planets": [
+      {
+        "id": "planet-2",
+        "name": "Proxima b",
+        "maxUpgrades": 8,
+        "upgrades": [
+          {
+            "id": "quantum-extractor",
+            "name": "Quantum Extractor",
+            "cost": "80000000",
+            "effect": { "coinsPerSecond": "330000" }
+          }
+        ],
+        "installingUpgrades": [
+          {
+            "upgrade": {
+              "id": "void-crusher",
+              "name": "Void Crusher",
+              "cost": "500000000",
+              "effect": { "coinsPerSecond": "1900000" }
+            },
+            "startAt": 1709150400000,
+            "endsAt": 1709150700000,
+            "rateToAdd": "1900000"
+          }
+        ]
+      }
+    ],
+    "artifacts": [
+      {
+        "id": "efficiency-chip",
+        "name": "Efficiency Chip",
+        "effect": { "productionMult": 1.15 },
+        "isActive": true
+      }
+    ],
+    "prestigeLevel": 5,
+    "prestigePlanetBonus": 25,
+    "prestigeResearchBonus": 8,
+    "totalCoinsEver": "5e15",
+    "crewByRole": {
+      "astronaut": 10,
+      "miner": 8,
+      "scientist": 5,
+      "pilot": 4,
+      "medic": 3,
+      "engineer": 6
+    },
+    "veteranCount": 12
+  },
+  "activeEvents": [
+    {
+      "id": "meteor-storm",
+      "name": "Meteor Storm",
+      "effect": {
+        "multiplier": 2,
+        "durationMs": 35000
+      }
+    }
+  ],
+  "runStats": {
+    "runStartTime": 1709140000000,
+    "runCoinsEarned": 5000000000,
+    "runQuestsClaimed": 12,
+    "runEventsTriggered": 45,
+    "runMaxComboMult": 3.5
+  },
+  "discoveredEventIds": [
+    "meteor-storm",
+    "solar-flare",
+    "dust-storm"
+  ],
+  "expedition": {
+    "endsAt": 1709151000000,
+    "composition": {
+      "pilot": 2,
+      "scientist": 1,
+      "medic": 1
+    },
+    "durationMs": 600000,
+    "type": "scout"
+  },
+  "unlockedResearch": [
+    "mining-theory",
+    "automation",
+    "heavy-equipment",
+    "quantum-mining"
+  ],
+  "researchProgress": {
+    "researchData": 15,
+    "nodeProgress": {
+      "singularity-drill": { "failures": 2 }
+    }
+  },
+  "prestigeResearchPoints": 250
+}
+```
+</CodeGroup>
+
+## Offline Progress
+
+When loading a save, offline progress is calculated:
+
+<Steps>
+  <Step title="Check Timestamp">
+    Compare current time to `LAST_SAVE_KEY` timestamp
+    
+    Minimum: 60 seconds offline before progress applies
+  </Step>
+  
+  <Step title="Calculate Effective Time">
+    Apply decay curve for extended offline periods:
+    
+    - **0-12 hours**: Full rate (100%)
+    - **12-14 hours**: 80% rate
+    - **14-24 hours**: Average 65% rate
+    - **24-48 hours**: Average 37.5% rate
+    - **48+ hours**: 25% rate (floor)
+  </Step>
+  
+  <Step title="Apply Multipliers">
+    Calculate offline coins:
+    ```javascript
+    offlineCoins = 
+      productionRate × 
+      effectiveSeconds × 
+      researchMultiplier × 
+      setBonusMultiplier
+    ```
+  </Step>
+  
+  <Step title="Add to Balance">
+    Offline coins are added to player balance on load
+    
+    Notification shows amount and duration
+  </Step>
+</Steps>
+
+## Validation
+
+Before deserializing, the payload is validated:
+
+```typescript
+function isSavedSession(data: unknown): data is SavedSession {
+  // Check required top-level fields
+  if (!data || typeof data !== 'object') return false;
+  
+  // Validate session structure
+  const o = data as Record<string, unknown>;
+  if (typeof o.id !== 'string') return false;
+  
+  // Validate player object
+  if (!o.player || typeof o.player !== 'object') return false;
+  const p = o.player as Record<string, unknown>;
+  if (typeof p.id !== 'string') return false;
+  if (typeof p.coins !== 'number' && typeof p.coins !== 'string') return false;
+  
+  // ... more validation
+  
+  return true;
+}
+```
+
+## Import/Export
+
+<Tabs>
+  <Tab title="Export">
+    Players can export their save as JSON:
+    
+    ```typescript
+    const json = saveLoadService.exportSession(session, {
+      runStats,
+      discoveredEventIds,
+      codexUnlocks,
+      expedition
+    });
+    
+    // Download as file or copy to clipboard
+    downloadFile('stellar-miner-save.json', json);
+    ```
+  </Tab>
+  
+  <Tab title="Import">
+    Players can import a JSON save file:
+    
+    ```typescript
+    const json = await readFileAsText(file);
+    const session = saveLoadService.importSession(json);
+    
+    if (!session) {
+      showError('Invalid save file');
+      return;
+    }
+    
+    // Research state is automatically restored to localStorage
+    // Session is ready to use
+    ```
+  </Tab>
+  
+  <Tab title="Validation">
+    Validate without importing:
+    
+    ```typescript
+    const isValid = saveLoadService.validateSavePayload(json);
+    
+    if (!isValid) {
+      showWarning('Save file is corrupted or incompatible');
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Migration Strategy
+
+When save format changes:
+
+<Steps>
+  <Step title="Version Check">
+    Compare `version` field to `SAVE_VERSION`
+  </Step>
+  
+  <Step title="Legacy Support">
+    Missing version = version 0 (legacy format)
+    
+    Apply migrations in sequence: 0→1→2→...
+  </Step>
+  
+  <Step title="Future-Proofing">
+    If `version > SAVE_VERSION`, reject load:
+    ```
+    Error: Save file is from a newer version.
+    Please update the game.
+    ```
+  </Step>
+</Steps>
+
+## Storage Keys
+
+Complete localStorage key reference:
+
+| Key | Purpose | Persistence |
+|-----|---------|-------------|
+| `stellar-miner-session` | Main save data | Until cleared |
+| `stellar-miner-last-save` | Last save timestamp | Until cleared |
+| `stellar-miner-stats` | Play time statistics | Permanent |
+| `stellar-miner-stats-history` | Historical stats | Permanent |
+| `stellar-miner-research` | Unlocked research nodes | Reset on prestige |
+| `stellar-miner-research-progress` | Research failures/data | Reset on prestige |
+| `stellar-miner-prestige-research-points` | Prestige points | Permanent |
+| `stellar-miner-progression` | Progression flags | Permanent |
+| `stellar-miner-achievements` | Unlocked achievements | Permanent |
+
+## Related Documentation
+
+<CardGroup cols={2}>
+  <Card title="Modules Schema" icon="cube" href="/data/modules">
+    Module/upgrade data structure
+  </Card>
+  
+  <Card title="Research Schema" icon="flask" href="/data/research">
+    Research nodes and progress
+  </Card>
+  
+  <Card title="Events Schema" icon="bolt" href="/data/events">
+    Event definitions
+  </Card>
+  
+  <Card title="Game Architecture" icon="diagram-project" href="/architecture/ddd-structure">
+    Overall system design
+  </Card>
+</CardGroup>

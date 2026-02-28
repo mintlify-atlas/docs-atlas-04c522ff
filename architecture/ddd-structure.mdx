@@ -1,0 +1,377 @@
+---
+title: "Domain-Driven Design Structure"
+description: "Comprehensive overview of Stellar Miner's DDD architecture, including domains, subdomains, entities, value objects, aggregates, and domain services"
+---
+
+Stellar Miner implements a simplified Domain-Driven Design (DDD) architecture to maintain clean separation of concerns and enable extensibility. The codebase organizes domain logic, business rules, and infrastructure into well-defined layers.
+
+## Core Domain and Subdomains
+
+The application is structured around **Stellar Miner** as the core domain, divided into specialized subdomains:
+
+<CardGroup cols={2}>
+  <Card title="Mining (Core)" icon="pickaxe">
+    Resource production, upgrades, and production mechanics. This is the primary value-generating subdomain.
+  </Card>
+  <Card title="Economy (Supporting)" icon="coins">
+    Transactions, costs, and revenue management. Handles all coin-based operations.
+  </Card>
+  <Card title="Progression (Supporting)" icon="chart-line">
+    Save/load, prestige, quests, milestones, and achievements tracking player advancement.
+  </Card>
+  <Card title="Infrastructure (Generic)" icon="gear">
+    Settings, stats history, offline progress, and cross-cutting concerns.
+  </Card>
+</CardGroup>
+
+## Entities
+
+Entities have unique identity and lifecycle management. Each entity maintains its own state and invariants.
+
+### Player Entity
+
+**Location:** `src/domain/entities/Player.ts:39`
+
+The `Player` entity is the primary aggregate root containing:
+
+- **Identity:** `id` (unique player identifier)
+- **Resources:** `coins` (Coins value object), `totalCoinsEver` (Decimal)
+- **Production:** `productionRate` (ProductionRate value object)
+- **Expansion:** `planets` array, `artifacts` array
+- **Crew:** `crewByRole` (by profession), `crewAssignedToEquipment`, `veteranCount`
+- **Progression:** `prestigeLevel`, `prestigePlanetBonus`, `prestigeResearchBonus`
+- **Run Modifiers:** `prestigeRunChoiceId`, `prestigeRunProductionMult`, `prestigeRunClickMult`, `prestigeRunExpeditionDurationPercent`
+
+Key methods:
+
+```typescript
+addCoins(amount: DecimalSource): void
+spendCoins(amount: DecimalSource): void
+setProductionRate(rate: ProductionRate): void
+hireAstronaut(cost: DecimalSource, role: CrewRole): boolean
+assignCrewToEquipment(count: number): boolean
+spendCrewByComposition(comp: ExpeditionComposition): boolean
+```
+
+The `effectiveProductionRate` getter computes final production by combining:
+
+- Base production rate from upgrades
+- Planet bonus: `+4%` per additional planet
+- Prestige bonuses (level, banked planets, banked research)
+- Crew bonuses (miners, scientists, pilots, engineers)
+- Veteran bonus
+- Morale (comfortable vs. overcrowded)
+- Run production multiplier
+
+### Planet Entity
+
+**Location:** `src/domain/entities/Planet.ts:14`
+
+Each `Planet` manages:
+
+- **Identity:** `id`, `name`
+- **Capacity:** `maxUpgrades` (expandable), `housingCount`
+- **Upgrades:** `upgrades` array (installed), `installingUpgrades`, `uninstallingUpgrades`
+- **Crew Assignment:** `assignedCrew` (capped by housing)
+- **Visuals:** `visualSeed` (procedural generation), `discoveryFlavor`
+
+Key features:
+
+- **Slot Management:** Default 6 slots per planet; upgrades and housing consume slots
+- **Install Queue:** Upgrades can have installation duration before contributing production
+- **Uninstall Queue:** Upgrades continue producing until uninstall completes
+
+```typescript
+hasFreeSlot(): boolean
+addUpgrade(upgrade: Upgrade): void
+addInstallingUpgrade(upgrade, startAt, endsAt, rateToAdd): void
+tickInstallations(now: number): Decimal[]  // Returns rates to add
+addHousing(skipSlotCheck?: boolean): void
+```
+
+### Other Entities
+
+| Entity | Location | Purpose |
+|--------|----------|----------|
+| **Upgrade** | `src/domain/entities/Upgrade.ts` | Purchasable improvements with cost, effect, and crew requirements |
+| **GameEvent** | `src/domain/entities/GameEvent.ts` | Random events with multipliers and duration |
+| **ChoiceEvent** | `src/domain/entities/ChoiceEvent.ts` | Player decision events with multiple outcomes |
+| **Artifact** | `src/domain/entities/Artifact.ts` | Special items with permanent or temporary bonuses |
+
+## Value Objects
+
+**Location:** `src/domain/value-objects/`
+
+Immutable objects defined solely by their attributes. All value objects are compared by value, not identity.
+
+<CodeGroup>
+```typescript Coins
+export class Coins {
+  constructor(public readonly value: Decimal) {}
+  
+  add(amount: DecimalSource): Coins
+  subtract(amount: DecimalSource): Coins
+  gte(amount: DecimalSource): boolean
+  static from(n: DecimalSource): Coins
+}
+```
+
+```typescript ProductionRate
+export class ProductionRate {
+  constructor(public readonly value: Decimal) {}
+  
+  add(rate: ProductionRate | DecimalSource): ProductionRate
+  subtract(rate: ProductionRate | DecimalSource): ProductionRate
+  static from(n: DecimalSource): ProductionRate
+}
+```
+
+```typescript UpgradeEffect
+export class UpgradeEffect {
+  constructor(public readonly coinsPerSecond: Decimal) {}
+  
+  static from(coinsPerSecond: DecimalSource): UpgradeEffect
+}
+```
+
+```typescript EventEffect
+export class EventEffect {
+  constructor(
+    public readonly multiplier: number,
+    public readonly duration: number
+  ) {}
+}
+```
+</CodeGroup>
+
+All value objects use `break_infinity.js` `Decimal` for arbitrary precision arithmetic to handle large numbers.
+
+## Aggregates
+
+Aggregates cluster related objects into consistency boundaries. All external access goes through the aggregate root.
+
+### GameSession Aggregate
+
+**Location:** `src/domain/aggregates/GameSession.ts:5`
+
+```typescript
+export class GameSession {
+  constructor(
+    public readonly id: string,
+    public readonly player: Player,      // Aggregate root
+    public readonly activeEvents: GameEvent[] = []
+  ) {}
+}
+```
+
+The `GameSession` is the top-level aggregate containing:
+
+- **Player aggregate** (root containing planets, upgrades, crew)
+- **Active events** (temporary state)
+- **Global game state**
+
+All game state mutations flow through the `GameSession` aggregate.
+
+### Player Aggregate Cluster
+
+The `Player` entity acts as an aggregate root for:
+
+- **Planets** (each with upgrades, housing, crew assignments)
+- **Artifacts** (special items)
+- **Crew** (by role and equipment assignments)
+
+Invariants enforced:
+
+- Crew cannot exceed housing capacity (morale penalty if overcrowded)
+- Upgrades cannot exceed planet slots
+- Coins cannot go negative
+- Production rate is always non-negative
+
+## Domain Services
+
+**Location:** `src/domain/services/`
+
+Domain logic that doesn't belong to a single entity. Services coordinate operations across multiple entities.
+
+### UpgradeService
+
+**Location:** `src/domain/services/UpgradeService.ts:8`
+
+```typescript
+class UpgradeService {
+  purchaseUpgrade(
+    player: Player,
+    upgrade: Upgrade,
+    targetPlanet?: Planet | null,
+    productionMultiplier: number = 1,
+    hasFreeSlot?: (planet: Planet) => boolean,
+    installDurationMs: number = 0,
+    nowMs: number = 0
+  ): DomainEvent | null
+  
+  uninstallUpgrade(
+    player: Player,
+    planet: Planet,
+    upgradeId: string,
+    productionMultiplier: number = 1
+  ): Upgrade | null
+  
+  startUninstallUpgrade(
+    player: Player,
+    planet: Planet,
+    upgradeId: string,
+    productionMultiplier: number,
+    nowMs: number,
+    durationMs: number
+  ): boolean
+}
+```
+
+**Responsibilities:**
+
+- Validate purchase prerequisites (coins, slots, crew)
+- Apply planet-type affinity multipliers
+- Handle installation queuing with duration
+- Manage production rate updates
+- Emit domain events
+
+### PlanetService
+
+**Location:** `src/domain/services/PlanetService.ts`
+
+Manages planet acquisition and expansion:
+
+- `buyNewPlanet()` - Expedition-based planet discovery
+- `addSlot()` - Expand planet upgrade capacity
+- Cost scaling based on planet count
+
+### PrestigeService
+
+**Location:** `src/domain/services/PrestigeService.ts`
+
+Handles prestige mechanics:
+
+- Validate prestige threshold (5M coins)
+- Create new player with increased prestige level
+- Bank planet and research bonuses into permanent multipliers
+- Reset run state while preserving progression
+
+### EventService
+
+**Location:** `src/domain/services/EventService.ts`
+
+Random event triggering and management:
+
+- Select events from catalog based on unlock criteria
+- Apply event effects and durations
+- Handle positive/negative event pools
+
+## Domain Events
+
+**Location:** `src/domain/events/`
+
+Events represent significant occurrences in the domain. They enable decoupled communication between domain logic and application/presentation layers.
+
+| Event | Trigger | Payload |
+|-------|---------|----------|
+| **CoinsMined** | Manual click or passive production | `{ amount, source }` |
+| **UpgradePurchased** | Upgrade acquisition | `{ playerId, upgradeId }` |
+| **EventTriggered** | Random event activation | `{ eventId, multiplier }` |
+| **PrestigeActivated** | Prestige reset | `{ level }` |
+
+### Event Flow
+
+<Steps>
+  <Step title="Domain Action">
+    Service or entity method executes business logic
+  </Step>
+  <Step title="Event Creation">
+    Domain event is created and returned
+  </Step>
+  <Step title="Application Layer">
+    Handler emits event to event bus
+  </Step>
+  <Step title="Subscribers React">
+    UI, analytics, and persistence respond to event
+  </Step>
+</Steps>
+
+## Separation of Concerns
+
+The DDD structure maintains strict boundaries:
+
+```mermaid
+graph TB
+    subgraph "Domain Layer (Pure Logic)"
+        E[Entities]
+        V[Value Objects]
+        A[Aggregates]
+        DS[Domain Services]
+        DE[Domain Events]
+    end
+    
+    subgraph "Application Layer (Orchestration)"
+        H[Handlers]
+        GS[Game State]
+        EB[Event Bus]
+    end
+    
+    subgraph "Infrastructure Layer (Persistence)"
+        SL[SaveLoadService]
+        LS[LocalStorage]
+    end
+    
+    subgraph "Presentation Layer (UI)"
+        Vue[Vue Components]
+        Stores[Pinia Stores]
+    end
+    
+    Vue --> H
+    H --> DS
+    DS --> E
+    DS --> A
+    E --> V
+    A --> E
+    DS --> DE
+    H --> EB
+    EB --> Vue
+    GS --> SL
+    SL --> LS
+    GS --> A
+```
+
+**Key Principles:**
+
+- Domain layer has **zero dependencies** on application, infrastructure, or presentation
+- Domain services operate on entities and value objects only
+- Application layer orchestrates domain services and manages state
+- Infrastructure implements persistence interfaces defined by domain
+- Presentation depends on application but never imports domain directly
+
+## Benefits of This Architecture
+
+<CardGroup cols={2}>
+  <Card title="Testability" icon="vial">
+    Pure domain logic with no external dependencies. Easy to unit test entities, value objects, and services in isolation.
+  </Card>
+  <Card title="Maintainability" icon="wrench">
+    Clear boundaries between layers. Changes to UI don't affect domain logic. Business rules live in one place.
+  </Card>
+  <Card title="Extensibility" icon="puzzle-piece">
+    New features add new entities/services without modifying existing code. Domain events enable loose coupling.
+  </Card>
+  <Card title="Understanding" icon="book">
+    Code structure mirrors game concepts. Entities map to game objects. Services represent player actions.
+  </Card>
+</CardGroup>
+
+## Further Reading
+
+<CardGroup cols={2}>
+  <Card title="Application Layers" href="/architecture/layers">
+    Detailed breakdown of application, infrastructure, and presentation layers
+  </Card>
+  <Card title="Data Flow" href="/architecture/data-flow">
+    State management and reactive UI update patterns
+  </Card>
+</CardGroup>

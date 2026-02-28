@@ -1,0 +1,141 @@
+---
+title: Welcome to Stellar Miner
+description: An idle mining game built with TypeScript and Domain-Driven Design. Mine coins, explore planets, unlock research, and prestige for permanent bonuses.
+---
+
+# Welcome to Stellar Miner
+
+Stellar Miner is an incremental idle game where you mine resources across the galaxy, discover new planets, hire crew, unlock research, and prestige for permanent bonuses. Built with **TypeScript** and a **Domain-Driven Design** architecture, the game features deep progression systems and engaging mechanics.
+
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Get up and running in minutes with our quick setup guide
+  </Card>
+  <Card title="Gameplay Basics" icon="gamepad" href="/gameplay-basics">
+    Learn the core mechanics: mining, upgrades, crew, and prestige
+  </Card>
+  <Card title="Research System" icon="flask" href="/mechanics/research">
+    Unlock powerful bonuses through the skill tree
+  </Card>
+  <Card title="Planet Expeditions" icon="globe" href="/mechanics/crew-and-planets">
+    Discover new worlds and expand your mining empire
+  </Card>
+</CardGroup>
+
+## What is Stellar Miner?
+
+Stellar Miner combines incremental game mechanics with strategic resource management:
+
+- **Mine coins** by clicking or through automated production modules
+- **Build your empire** by purchasing and installing mining equipment
+- **Hire astronauts** to boost production and staff your modules
+- **Discover planets** through expeditions to unlock new mining sites
+- **Research technologies** in a skill tree to unlock powerful bonuses
+- **Complete quests** for bonus rewards and build streaks
+- **Prestige** to reset your progress for permanent multiplicative bonuses
+
+## Key Features
+
+### Progressive Unlocks
+
+Features unlock as you earn coins:
+- **30 coins**: Upgrades system
+- **1,500 coins**: Crew hiring
+- **12,000 coins**: Research tree
+- **120,000 coins**: Planet expeditions and random events
+- **250,000 coins**: Quest system
+- **5,000,000 coins**: Prestige
+
+### Deep Progression Systems
+
+<Note>
+  After your first prestige, lucky clicks, combo multipliers, and enhanced bonuses are unlocked, dramatically changing the game's feel.
+</Note>
+
+**Mining Mechanics**
+- Base click mining (1 coin per click before prestige)
+- Lucky/Super Lucky/Critical click multipliers (after first prestige)
+- Combo system: maintain click streaks for up to 1.55× multiplier
+- Shooting stars: rare clickable events that unlock achievements
+
+**Module System**
+- 10 tiers of mining modules from Mining Robot to Nexus Collector
+- Planet affinity: modules perform better on matching planet types (Rocky, Desert, Ice, Volcanic, Gas)
+- Installation duration: modules take time to install before contributing
+- Slot management: each planet has limited module slots (default 6, expandable)
+
+**Crew Management**
+- Hire astronauts with specialized roles: Miner, Scientist, Pilot, Medic, Engineer
+- Each role provides unique bonuses to production, research, or expeditions
+- Crew capacity scales with planets and housing modules
+- Veterans from successful expeditions provide additional bonuses
+
+**Research Tree**
+- Unlock technologies with coin investments
+- Success chance affected by scientist count and partial progress from failures
+- Pity system: guaranteed success after 4 failures
+- Branch bonuses: completing full branches grants extra production/click %
+- Make upgrades slot-free or crew-free through research
+
+### Random Events & Quests
+
+**Events** trigger every ~2 minutes and apply production multipliers:
+- Positive events (Meteor Storm ×2, Rich Vein ×2.5) boost production
+- Negative events (Dust Storm ×0.58, Solar Eclipse ×0.48) unlock after 4+ events
+- Multiple events stack multiplicatively
+
+**Quests** provide targeted goals with coin rewards:
+- Types: reach coin thresholds, production targets, upgrade counts, combo tiers, and more
+- Streak system: claim within 5 minutes for +12% reward per streak level (max 3)
+- Rewards scale with quest difficulty
+
+### Prestige System
+
+At **5,000,000 coins**, prestige to reset your run for permanent bonuses:
+
+- **+7% production** per prestige level (base)
+- **+1% production** per planet discovered in the previous run (banked permanently)
+- **+0.5% production** per research node completed (banked permanently)
+- **+4% click damage** per level (from Prestige 2 onward)
+
+Prestige resets: coins, planets, upgrades, crew, and research progress. Total coins ever and prestige level persist.
+
+## Technical Highlights
+
+Stellar Miner is built with modern web technologies and best practices:
+
+- **TypeScript** (ES2022, strict mode) for type safety
+- **Domain-Driven Design** architecture with clear separation of concerns
+- **Vite** for fast development and optimized builds
+- **Vue 3** with Pinia for reactive UI state management
+- **Three.js** for optional 3D mine zone visualization
+- **break_infinity.js** for handling large numbers
+- **Comprehensive testing** with Vitest (unit) and Playwright (E2E)
+
+### Accessibility Features
+
+- Full keyboard navigation (1-4 for tabs, Space to mine, Tab/Escape for modals)
+- ARIA attributes for screen readers
+- Reduce motion setting for users with vestibular disorders
+- Light/dark theme support
+- Configurable sound effects
+
+### Offline Progress
+
+The game continues to generate resources while you're away:
+- Full production rate for up to 12 hours
+- Gradual decay after 12h (80% → 50% → 25% floor at 48h)
+- Minimum 1 minute absence required
+
+## Get Started
+
+Ready to begin your mining adventure? Head to the [Quick Start guide](/quickstart) to set up your development environment, or jump straight to [Gameplay Basics](/gameplay-basics) to learn the core mechanics.
+
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/quickstart#installation">
+    Install dependencies and run the development server
+  </Card>
+  <Card title="First Steps" icon="compass" href="/gameplay-basics#early-game-strategy">
+    Learn what to focus on in your first minutes of play
+  </Card>
+</CardGroup>

@@ -1,0 +1,270 @@
+---
+title: Project Structure
+description: Understanding Stellar Miner's Domain-Driven Design architecture
+---
+
+Stellar Miner follows a **Domain-Driven Design (DDD)** architecture with clear separation of concerns across layers.
+
+## Overview
+
+The project is organized into distinct layers, each with specific responsibilities:
+
+```
+src/
+├── domain/           # Core business logic (DDD)
+├── application/      # Use cases and orchestration
+├── presentation/     # UI components and views
+├── infrastructure/   # External services (save/load)
+├── data/             # JSON catalogs and configurations
+├── settings.ts       # User preferences
+├── main.ts           # CLI entry point
+├── game.ts           # Game bootstrap and loop
+└── index.ts          # Library entry point
+```
+
+## Domain Layer
+
+The **domain layer** contains pure business logic with no dependencies on frameworks or external services.
+
+### Structure
+
+- **Entities** - Core game objects with identity (e.g., planets, crew)
+- **Value Objects** - Immutable objects defined by their attributes
+- **Aggregates** - Clusters of domain objects treated as a single unit
+- **Domain Events** - Significant occurrences in the game
+- **Services** - Business logic that doesn't fit into entities
+- **BigNumber** - Large number handling for idle game calculations
+
+<Note>
+The domain layer has zero dependencies on Vue, Vite, or any framework. This keeps business logic testable and portable.
+</Note>
+
+## Application Layer
+
+**Application layer** orchestrates domain logic and manages game state.
+
+### Key Components
+
+#### Game State
+
+Centralized state management for the entire game:
+
+- Current resources and currency
+- Unlocked upgrades and research
+- Active quests and achievements
+- Prestige level and progression
+
+#### Handlers
+
+Event handlers organized by feature:
+
+- `handlers.ts` - Main handler orchestration
+- `handlersSave.ts` - Save/load operations
+- `handlersMine.ts` - Mining and resource generation
+- `handlersUpgrade.ts` - Upgrade purchases
+- `handlersPlanet.ts` - Planet exploration and purchases
+- `handlersQuest.ts` - Quest management
+- `handlersPrestige.ts` - Prestige system
+- `handlersResearch.ts` - Research tree
+- `handlersSettings.ts` - User settings
+- `handlersDebug.ts` - Debug utilities
+
+#### Supporting Modules
+
+- **catalogs** - Upgrade and module definitions
+- **quests** - Quest system and objectives
+- **progression** - Unlock conditions and milestones
+- **stats** - Statistics tracking and history
+- **format** - Number and text formatting
+- **eventBus** - Pub/sub event system
+- **strings** - i18n translation system with `t(key)`
+- **research** - Research tree and dependencies
+- **achievements** - Achievement tracking
+- **milestones** - Progress milestones
+- **planetAffinity** - Planet-specific bonuses
+- **version** - Version management
+- **changelog** - Version history
+
+## Presentation Layer
+
+The **presentation layer** handles UI rendering and user interaction using Vue 3.
+
+### Organization
+
+- **mount** - Vue app initialization
+- **tabs** - Main navigation tabs:
+  - Mine - Resource generation
+  - Empire - Planet management
+  - Research - Tech tree
+  - Upgrades - Purchase upgrades
+  - Stats - Game statistics
+- **views** - Page-level components
+- **components** - Reusable UI elements
+
+<Note>
+Presentation components should be thin wrappers around application logic. Business rules stay in the application/domain layers.
+</Note>
+
+## Infrastructure Layer
+
+The **infrastructure layer** implements external integrations and persistence.
+
+### SaveLoadService
+
+Handles all save/load operations:
+
+- **save** - Persist game state to localStorage
+- **load** - Restore game state
+- **export** - Export save as JSON
+- **import** - Import save from JSON
+- **version** - Save format versioning
+- **validateSavePayload** - Save data validation
+
+### Save Format
+
+Saves include version metadata for migrations:
+
+```json
+{
+  "version": 1,
+  "data": {
+    // Game state
+  }
+}
+```
+
+## Data Layer
+
+JSON files define game content and configuration:
+
+- **modules** - Upgrade catalog with planet affinity
+- **events** - Random event definitions
+- **research** - Research tree structure
+- **achievements** - Achievement requirements
+- **progression** - Unlock milestones
+- **changelog** - Version history
+
+### Planet Affinity
+
+Upgrades can have planet-specific bonuses defined in the modules catalog.
+
+## Settings
+
+User preferences persist independently from save data:
+
+- **starfield** - Background starfield effect
+- **layout** - UI layout preferences
+- **pause when background** - Pause game when tab is inactive
+- **theme** - Light/dark mode
+- **sound** - Sound effects toggle
+- **reducedMotion** - Accessibility option for animations
+
+## Entry Points
+
+### index.ts
+
+Library entry point exposing domain and infrastructure APIs:
+
+```typescript
+export * from './domain';
+export * from './infrastructure';
+```
+
+### main.ts
+
+CLI entry point for domain sanity checks and TypeScript execution:
+
+```bash
+npm run start  # Runs via tsx
+```
+
+### game.ts
+
+Game bootstrap and main game loop:
+
+- Initialize Vue app
+- Set up game state
+- Start render loop
+- Handle save intervals
+- Manage performance monitoring
+
+## Path Aliases
+
+Import from layers using clean aliases:
+
+```typescript
+import { Entity } from '@domain/entities/Entity';
+import { gameState } from '@application/gameState';
+import { SaveLoadService } from '@infrastructure/SaveLoadService';
+import { MineTab } from '@presentation/tabs/MineTab';
+```
+
+Configured in `tsconfig.json:12-17`.
+
+## Testing Structure
+
+### Unit Tests
+
+- Location: `src/**/*.test.ts`
+- Framework: Vitest
+- Coverage: 76% threshold
+- Excluded: Presentation layer, handlers, entry points
+
+### E2E Tests
+
+- Location: `e2e/`
+- Framework: Playwright
+- Tests: `smoke.spec.ts` - Basic navigation and tab switching
+
+<Note>
+The domain and application layers have high test coverage. Presentation layer is tested via E2E tests.
+</Note>
+
+## Design Principles
+
+### Dependency Flow
+
+Dependencies flow inward:
+
+```
+Presentation → Application → Domain
+           ↘    ↓
+        Infrastructure
+```
+
+- **Domain** depends on nothing
+- **Application** depends on domain
+- **Infrastructure** depends on domain
+- **Presentation** depends on application and infrastructure
+
+### Event-Driven
+
+The game uses an event bus for decoupled communication:
+
+- `upgrade_purchased`
+- `prestige`
+- `quest_claimed`
+- `planet_bought`
+- `astronaut_hired`
+- `session_loaded`
+- `save_success`
+- `save_failed`
+
+Location: `src/application/eventBus.ts:95`
+
+### Performance
+
+- **requestIdleCallback** for stats panel updates
+- **performance.mark** in game loop and save operations
+- Stats history writes only when new points are recorded
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Development Setup" icon="code" href="/dev/setup">
+    Get your environment configured
+  </Card>
+  <Card title="Available Scripts" icon="terminal" href="/dev/scripts">
+    Explore npm scripts for common tasks
+  </Card>
+</CardGroup>

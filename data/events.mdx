@@ -1,0 +1,469 @@
+---
+title: 'Events Schema'
+description: 'Random event definitions with multipliers and durations'
+---
+
+## Overview
+
+The events schema defines temporary random events that multiply production for a limited duration. Events can be positive (boost production) or negative (reduce production), creating dynamic gameplay moments.
+
+**Source File**: `src/data/events.json`
+
+**Used By**:
+- `EVENT_CATALOG` in `src/application/catalogs.ts`
+- Event trigger logic in game loop
+- Event handlers and UI components
+
+## Event Schema
+
+<ResponseField name="id" type="string" required>
+  Unique event identifier (kebab-case)
+  
+  Examples: `meteor-storm`, `dust-storm`, `solar-flare`
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Display name shown in event notifications
+</ResponseField>
+
+<ResponseField name="effect" type="object" required>
+  Effect parameters defining the event's impact. See Effect Schema below.
+</ResponseField>
+
+<ResponseField name="type" type="string">
+  Event category:
+  - `positive` - Multiplier ≥ 1.0 (boosts production)
+  - `negative` - Multiplier < 1.0 (reduces production)
+</ResponseField>
+
+<ResponseField name="flavor" type="string">
+  Optional flavor text describing the event's narrative context
+</ResponseField>
+
+## Effect Schema
+
+The `effect` object contains the event's mechanical parameters:
+
+<ResponseField name="multiplier" type="number" required>
+  Production multiplier applied during the event.
+  
+  - Values > 1.0: Boost production (e.g., 2.0 = double production)
+  - Values < 1.0: Reduce production (e.g., 0.5 = half production)
+  - Value = 1.0: No effect (not used in practice)
+</ResponseField>
+
+<ResponseField name="durationMs" type="number" required>
+  Event duration in milliseconds.
+  
+  Typical ranges:
+  - Quick events: 18,000 - 25,000 ms (18-25 seconds)
+  - Medium events: 30,000 - 45,000 ms (30-45 seconds)
+  - Long events: 50,000 - 100,000 ms (50-100 seconds)
+</ResponseField>
+
+## Event Examples
+
+### Positive Events
+
+<CodeGroup>
+```json High Impact, Short Duration
+{
+  "id": "lucky-strike",
+  "name": "Lucky Strike",
+  "effect": {
+    "multiplier": 2.8,
+    "durationMs": 18000
+  },
+  "type": "positive"
+}
+```
+
+```json Moderate Impact, Long Duration
+{
+  "id": "solar-wind",
+  "name": "Solar Wind",
+  "effect": {
+    "multiplier": 1.12,
+    "durationMs": 100000
+  },
+  "type": "positive"
+}
+```
+
+```json Balanced Event with Flavor
+{
+  "id": "meteor-storm",
+  "name": "Meteor Storm",
+  "effect": {
+    "multiplier": 2,
+    "durationMs": 35000
+  },
+  "type": "positive",
+  "flavor": "The belt rains ore; your rigs work overtime."
+}
+```
+</CodeGroup>
+
+### Negative Events
+
+<CodeGroup>
+```json Severe Impact
+{
+  "id": "electromagnetic-pulse",
+  "name": "Electromagnetic Pulse",
+  "effect": {
+    "multiplier": 0.45,
+    "durationMs": 35000
+  },
+  "type": "negative"
+}
+```
+
+```json Moderate Impact
+{
+  "id": "dust-storm",
+  "name": "Dust Storm",
+  "effect": {
+    "multiplier": 0.58,
+    "durationMs": 32000
+  },
+  "type": "negative"
+}
+```
+
+```json Minor Impact
+{
+  "id": "sensor-glitch",
+  "name": "Sensor Glitch",
+  "effect": {
+    "multiplier": 0.72,
+    "durationMs": 20000
+  },
+  "type": "negative"
+}
+```
+</CodeGroup>
+
+## Event Categories
+
+<Tabs>
+  <Tab title="Positive Events">
+    ### Resource Bonuses
+    
+    <CardGroup cols={2}>
+      <Card title="Rich Vein" icon="gem">
+        **Multiplier**: 2.5×
+        
+        **Duration**: 25s
+        
+        High-impact, short-duration bonus
+      </Card>
+      
+      <Card title="Mining Bonanza" icon="pickaxe">
+        **Multiplier**: 1.6×
+        
+        **Duration**: 40s
+        
+        Balanced medium bonus
+      </Card>
+      
+      <Card title="Asteroid Rush" icon="meteor">
+        **Multiplier**: 1.75×
+        
+        **Duration**: 30s
+        
+        Reliable medium boost
+      </Card>
+      
+      <Card title="Ore Storm" icon="cloud-bolt">
+        **Multiplier**: 2.2×
+        
+        **Duration**: 22s
+        
+        Strong short-term gain
+      </Card>
+    </CardGroup>
+    
+    ### Celestial Events
+    
+    <CardGroup cols={2}>
+      <Card title="Solar Flare" icon="sun">
+        **Multiplier**: 1.5×
+        
+        **Duration**: 50s
+        
+        Charged particles boost reactors
+      </Card>
+      
+      <Card title="Supernova Echo" icon="star">
+        **Multiplier**: 1.3×
+        
+        **Duration**: 55s
+        
+        Long, steady bonus
+      </Card>
+      
+      <Card title="Nebula Bloom" icon="cloud">
+        **Multiplier**: 1.18×
+        
+        **Duration**: 80s
+        
+        Extended mild boost
+      </Card>
+      
+      <Card title="Solar Wind" icon="wind">
+        **Multiplier**: 1.12×
+        
+        **Duration**: 100s
+        
+        Longest duration event
+      </Card>
+    </CardGroup>
+  </Tab>
+  
+  <Tab title="Negative Events">
+    ### Equipment Issues
+    
+    <CardGroup cols={2}>
+      <Card title="Equipment Malfunction" icon="wrench">
+        **Multiplier**: 0.52×
+        
+        **Duration**: 35s
+        
+        Significant production loss
+      </Card>
+      
+      <Card title="Coolant Leak" icon="droplet">
+        **Multiplier**: 0.54×
+        
+        **Duration**: 36s
+        
+        Systems overheating
+      </Card>
+      
+      <Card title="Sensor Glitch" icon="bug">
+        **Multiplier**: 0.72×
+        
+        **Duration**: 20s
+        
+        Minor, short disruption
+      </Card>
+      
+      <Card title="Power Drain" icon="battery-low">
+        **Multiplier**: 0.62×
+        
+        **Duration**: 45s
+        
+        Extended power issues
+      </Card>
+    </CardGroup>
+    
+    ### Environmental Hazards
+    
+    <CardGroup cols={2}>
+      <Card title="Electromagnetic Pulse" icon="bolt">
+        **Multiplier**: 0.45×
+        
+        **Duration**: 35s
+        
+        Worst negative event
+      </Card>
+      
+      <Card title="Solar Eclipse" icon="moon">
+        **Multiplier**: 0.48×
+        
+        **Duration**: 40s
+        
+        Solar collectors offline
+      </Card>
+      
+      <Card title="Gravity Fluctuation" icon="arrows-up-down">
+        **Multiplier**: 0.5×
+        
+        **Duration**: 42s
+        
+        Severe, extended impact
+      </Card>
+      
+      <Card title="Ion Storm" icon="cloud-bolt">
+        **Multiplier**: 0.55×
+        
+        **Duration**: 38s
+        
+        Electrical interference
+      </Card>
+    </CardGroup>
+  </Tab>
+</Tabs>
+
+## Event Mechanics
+
+### Trigger System
+
+<Steps>
+  <Step title="Random Trigger">
+    Events trigger randomly based on:
+    - Time-based probability checks (game loop)
+    - Event pool configuration in `gameConfig.events`
+    - Current run state (events triggered count)
+  </Step>
+  
+  <Step title="Pool Selection">
+    **Early Game**: Only positive events
+    
+    **After N Events**: Negative events unlock
+    
+    Threshold defined in `gameConfig.events.negativeUnlockAfterTriggers`
+  </Step>
+  
+  <Step title="Event Activation">
+    Selected event is added to `activeEvents` array with:
+    - Event ID and name
+    - Effect multiplier
+    - `endsAt` timestamp (current time + durationMs)
+  </Step>
+  
+  <Step title="Production Calculation">
+    All active event multipliers are applied:
+    ```javascript
+    finalProduction = baseProduction × event1 × event2 × ...
+    ```
+  </Step>
+  
+  <Step title="Event Expiration">
+    Events automatically expire when `Date.now() >= endsAt`
+  </Step>
+</Steps>
+
+### Multiplier Stacking
+
+Multiple events can be active simultaneously, and their multipliers **multiply** (not add):
+
+<Tip>
+**Example**: Two active events
+
+1. Meteor Storm: 2.0× multiplier
+2. Solar Flare: 1.5× multiplier
+
+**Combined effect**: 2.0 × 1.5 = **3.0× total production**
+</Tip>
+
+<Warning>
+**Negative event stacking**:
+
+1. Dust Storm: 0.58× multiplier
+2. Power Drain: 0.62× multiplier
+
+**Combined effect**: 0.58 × 0.62 = **0.36× total production** (severe reduction!)
+</Warning>
+
+## Event Distribution
+
+### Positive Events (21 total)
+
+| Multiplier Range | Count | Duration Range | Examples |
+|-----------------|-------|----------------|----------|
+| 2.5× - 2.8× | 3 | 18-25s | Lucky Strike, Rich Vein |
+| 1.5× - 2.2× | 11 | 22-50s | Solar Flare, Asteroid Rush, Ore Storm |
+| 1.1× - 1.4× | 7 | 38-100s | Solar Wind, Nebula Bloom, Void Bonus |
+
+### Negative Events (16 total)
+
+| Multiplier Range | Count | Duration Range | Examples |
+|-----------------|-------|----------------|----------|
+| 0.45× - 0.52× | 3 | 35-42s | EMP, Solar Eclipse, Equipment Malfunction |
+| 0.54× - 0.62× | 7 | 28-45s | Power Drain, Coolant Leak, Ion Storm |
+| 0.63× - 0.72× | 6 | 20-33s | Sensor Glitch, Communications Blackout |
+
+## Active Event Storage
+
+Active events are stored in the save file:
+
+```typescript
+type ActiveEvent = {
+  id: string;        // Event ID
+  name: string;      // Display name
+  effect: {
+    multiplier: number;  // Production multiplier
+    durationMs: number;  // Original duration
+  };
+  endsAt: number;    // Timestamp when event expires (added at runtime)
+};
+```
+
+### Save Format Example
+
+```json
+{
+  "activeEvents": [
+    {
+      "id": "meteor-storm",
+      "name": "Meteor Storm",
+      "effect": {
+        "multiplier": 2,
+        "durationMs": 35000
+      }
+    },
+    {
+      "id": "solar-flare",
+      "name": "Solar Flare",
+      "effect": {
+        "multiplier": 1.5,
+        "durationMs": 50000
+      }
+    }
+  ]
+}
+```
+
+## Discovery System
+
+Players unlock events in their codex as they encounter them:
+
+- `discoveredEventIds` array in save file tracks seen events
+- Used for statistics and achievement tracking
+- Persists through prestige
+
+## Design Patterns
+
+<AccordionGroup>
+  <Accordion title="High Risk, High Reward">
+    Short-duration events with extreme multipliers:
+    - **Lucky Strike**: 2.8× for 18s
+    - **Rich Vein**: 2.5× for 25s
+    
+    **Use Case**: Create exciting moments and encourage active play
+  </Accordion>
+  
+  <Accordion title="Steady Income">
+    Long-duration events with moderate multipliers:
+    - **Solar Wind**: 1.12× for 100s
+    - **Nebula Bloom**: 1.18× for 80s
+    
+    **Use Case**: Reward passive play and provide stability
+  </Accordion>
+  
+  <Accordion title="Balanced Challenges">
+    Medium-duration negative events:
+    - **Dust Storm**: 0.58× for 32s
+    - **Ion Storm**: 0.55× for 38s
+    
+    **Use Case**: Create tension without excessive punishment
+  </Accordion>
+</AccordionGroup>
+
+## Related Schemas
+
+<CardGroup cols={2}>
+  <Card title="Game Config" icon="gear" href="/architecture/ddd-structure">
+    Event trigger rates and unlock thresholds
+  </Card>
+  
+  <Card title="Save Format" icon="floppy-disk" href="/data/save-format">
+    How active events are persisted
+  </Card>
+  
+  <Card title="Achievements" icon="trophy" href="/data/achievements">
+    Event-related achievement tracking
+  </Card>
+</CardGroup>

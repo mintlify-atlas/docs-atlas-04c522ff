@@ -1,0 +1,186 @@
+---
+title: Development Setup
+description: Set up your development environment for Stellar Miner
+---
+
+Get your local development environment ready to work on Stellar Miner.
+
+## Prerequisites
+
+Before you begin, ensure you have the following installed:
+
+- **Node.js** 20.x or higher
+- **npm** or **yarn** package manager
+- **Git** for version control
+
+## Installation
+
+<Steps>
+  <Step title="Clone the repository">
+    ```bash
+    git clone <repository-url>
+    cd stellar-miner
+    ```
+  </Step>
+
+  <Step title="Install dependencies">
+    <CodeGroup>
+    ```bash npm
+    npm install
+    ```
+
+    ```bash yarn
+    yarn install
+    ```
+    </CodeGroup>
+  </Step>
+
+  <Step title="Start the development server">
+    <CodeGroup>
+    ```bash npm
+    npm run dev
+    ```
+
+    ```bash yarn
+    yarn dev
+    ```
+    </CodeGroup>
+
+    The game will be available at `http://localhost:5173/`
+  </Step>
+</Steps>
+
+## Tech Stack
+
+Stellar Miner is built with modern web technologies:
+
+- **TypeScript** (ES2022, strict mode)
+- **Vite** - Lightning-fast dev server and build tool
+- **Vue 3** - Progressive framework with Composition API
+- **Pinia** - State management
+- **Tailwind CSS 4** - Utility-first styling
+- **Three.js** - 3D graphics for starfield effects
+- **Break Infinity.js** - Large number calculations for idle game mechanics
+
+### Development Tools
+
+- **Vitest** - Unit testing with coverage
+- **Playwright** - E2E testing
+- **ESLint** - Code linting
+- **Prettier** - Code formatting
+- **tsx** - Run TypeScript directly
+
+## TypeScript Configuration
+
+The project uses strict TypeScript settings targeting ES2022:
+
+```json tsconfig.json
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true
+  }
+}
+```
+
+### Path Aliases
+
+The project uses path aliases for cleaner imports:
+
+- `@domain/*` → `src/domain/*`
+- `@application/*` → `src/application/*`
+- `@infrastructure/*` → `src/infrastructure/*`
+- `@presentation/*` → `src/presentation/*`
+
+<Note>
+These aliases follow the Domain-Driven Design (DDD) architecture. See the [Project Structure](/dev/project-structure) guide for details.
+</Note>
+
+## Code Quality
+
+### ESLint
+
+ESLint is configured with TypeScript support and Prettier integration:
+
+- Parser: `@typescript-eslint/parser`
+- Target: ES2022, browser environment
+- Extends: `eslint:recommended`, `@typescript-eslint/recommended`, `prettier`
+- Unused vars with `_` prefix are ignored
+
+### Prettier
+
+Code formatting follows these conventions:
+
+```json .prettierrc
+{
+  "semi": true,
+  "singleQuote": true,
+  "tabWidth": 2,
+  "trailingComma": "es5"
+}
+```
+
+## Running Tests
+
+<CodeGroup>
+```bash Unit Tests
+npm run test
+```
+
+```bash Watch Mode
+npm run test:watch
+```
+
+```bash Coverage
+npm run test:coverage
+```
+
+```bash E2E Tests
+npm run test:e2e
+```
+</CodeGroup>
+
+### Test Configuration
+
+- **Unit tests**: Vitest with `node` environment
+- **Coverage**: V8 provider with 76% threshold for statements, branches, functions, and lines
+- **E2E tests**: Playwright on Chromium, auto-starts dev server
+- **Test files**: `src/**/*.test.ts`
+
+## Building for Production
+
+<CodeGroup>
+```bash Build
+npm run build
+```
+
+```bash Preview
+npm run preview
+```
+</CodeGroup>
+
+The production build:
+
+- Outputs to `dist/` directory
+- Targets ES2022
+- Includes code splitting:
+  - `three` - Three.js library
+  - `vendor` - Vue, Pinia, vue-i18n
+  - `break-infinity` - Break Infinity.js
+- Supports custom base path via `BASE_PATH` environment variable
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Project Structure" icon="folder-tree" href="/dev/project-structure">
+    Learn about the DDD architecture and folder organization
+  </Card>
+  <Card title="Available Scripts" icon="terminal" href="/dev/scripts">
+    Explore all npm scripts for development workflows
+  </Card>
+</CardGroup>

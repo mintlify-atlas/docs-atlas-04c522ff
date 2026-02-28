@@ -1,0 +1,446 @@
+---
+title: 'Research Schema'
+description: 'Research skill tree nodes with prerequisites and modifiers'
+---
+
+## Overview
+
+The research schema defines the skill tree that provides permanent (within-run) upgrades through research nodes. Players spend coins and research data to unlock nodes that provide production bonuses, unlock crew roles, reduce crew/slot requirements, and improve expeditions.
+
+**Source File**: `src/data/research.json`
+
+**Used By**:
+- `RESEARCH_CATALOG` in `src/application/catalogs.ts`
+- `src/application/research.ts` for unlock logic
+- Research UI component for tree visualization
+
+## Research Node Schema
+
+<ResponseField name="id" type="string" required>
+  Unique node identifier (kebab-case)
+  
+  Examples: `mining-theory`, `automation`, `quantum-mining`
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Display name shown in research tree
+</ResponseField>
+
+<ResponseField name="description" type="string">
+  Flavor text explaining what the research does
+</ResponseField>
+
+<ResponseField name="cost" type="number" required>
+  Base coin cost to attempt research.
+  
+  Actual cost decreases with failures:
+  ```
+  effectiveCost = baseCost × (1 - failureCount × failureDiscount)
+  ```
+</ResponseField>
+
+<ResponseField name="successChance" type="number" required>
+  Base probability of success (0.0 to 1.0)
+  
+  Modified by:
+  - Scientist count multiplier
+  - Partial progress from previous failures
+  - Pity system (guaranteed after N failures)
+</ResponseField>
+
+<ResponseField name="prerequisites" type="string[]" required>
+  Array of node IDs that must be unlocked first.
+  
+  - Empty array `[]` indicates a root node
+  - Can have multiple prerequisites
+  - Forms a directed acyclic graph (DAG)
+</ResponseField>
+
+<ResponseField name="modifiers" type="object">
+  Effects applied when node is unlocked. See Modifiers section below.
+</ResponseField>
+
+<ResponseField name="row" type="number" required>
+  Vertical position in research tree UI (0-indexed)
+</ResponseField>
+
+<ResponseField name="col" type="number" required>
+  Horizontal position in research tree UI (0-indexed)
+</ResponseField>
+
+<ResponseField name="branch" type="string">
+  Logical branch for progression tracking:
+  
+  - `core` - Shared foundation (e.g., Mining Theory)
+  - `crew` - Crew roles, housing, logistics
+  - `modules` - Production, clicks, equipment upgrades
+  - `expeditions` - Expedition duration and safety
+</ResponseField>
+
+<ResponseField name="researchDataCost" type="number">
+  Research data required in addition to coins.
+  
+  Research data is earned from expeditions. Only advanced nodes require this.
+</ResponseField>
+
+<ResponseField name="lore" type="string">
+  Optional lore text displayed on unlock
+</ResponseField>
+
+<ResponseField name="secret" type="boolean">
+  If `true`, marks node as optional/secret (special UI styling)
+</ResponseField>
+
+## Modifiers
+
+The `modifiers` object can contain any combination of these fields:
+
+### Production & Clicks
+
+<ResponseField name="productionPercent" type="number">
+  Percentage increase to production rate.
+  
+  Stacks additively with other research nodes.
+  
+  Example: `8` = +8% production
+</ResponseField>
+
+<ResponseField name="clickPercent" type="number">
+  Percentage increase to manual click rewards.
+  
+  Example: `15` = +15% click yield
+</ResponseField>
+
+### Module Modifications
+
+<ResponseField name="slotFreeUpgrades" type="string[]">
+  Array of module IDs that no longer consume planet slots.
+  
+  ```json
+  "slotFreeUpgrades": ["drill-mk1", "solar-collector"]
+  ```
+</ResponseField>
+
+<ResponseField name="crewFreeUpgrades" type="string[]">
+  Array of module IDs that no longer require crew.
+  
+  ```json
+  "crewFreeUpgrades": ["orbital-station"]
+  ```
+</ResponseField>
+
+<ResponseField name="crewReduction" type="object">
+  Map of module ID to crew reduction amount.
+  
+  ```json
+  "crewReduction": {
+    "orbital-station": 1,
+    "gas-siphon": 1
+  }
+  ```
+</ResponseField>
+
+### Crew System
+
+<ResponseField name="unlocksCrewRole" type="string">
+  Unlocks a crew role for hiring.
+  
+  Valid roles:
+  - `miner` - Basic mining operations
+  - `scientist` - Improves research success chance
+  - `medic` - Reduces expedition death chance
+  - `pilot` - Improves expedition navigation
+  - `engineer` - Efficiency improvements
+</ResponseField>
+
+<ResponseField name="housingCapacityBonus" type="number">
+  Flat increase to maximum crew capacity.
+  
+  Example: `2` = +2 max crew slots
+</ResponseField>
+
+<ResponseField name="unlocksCrewRetrain" type="boolean">
+  Enables crew retraining feature (change role for coin cost)
+</ResponseField>
+
+### Expeditions
+
+<ResponseField name="expeditionDurationPercent" type="number">
+  Percentage modifier to expedition duration.
+  
+  Negative values reduce duration (faster):
+  ```json
+  "expeditionDurationPercent": -8  // 8% faster
+  ```
+</ResponseField>
+
+<ResponseField name="expeditionDeathChancePercent" type="number">
+  Percentage modifier to crew death chance.
+  
+  Negative values reduce death chance (safer):
+  ```json
+  "expeditionDeathChancePercent": -5  // 5% safer
+  ```
+</ResponseField>
+
+## Example Research Nodes
+
+### Root Node
+
+```json
+{
+  "id": "mining-theory",
+  "name": "Mining Theory",
+  "description": "Basic extraction principles. Foundation of all research.",
+  "cost": 1800,
+  "successChance": 0.84,
+  "prerequisites": [],
+  "modifiers": {
+    "productionPercent": 5,
+    "unlocksCrewRole": "miner"
+  },
+  "row": 0,
+  "col": 0,
+  "branch": "core",
+  "lore": "The first equation that made the belt feel like home."
+}
+```
+
+### Advanced Node with Multiple Modifiers
+
+```json
+{
+  "id": "refinery-core",
+  "name": "Refinery Core",
+  "description": "Ultra-efficient refineries. Orbital Station no longer uses slot or crew.",
+  "cost": 78000,
+  "successChance": 0.66,
+  "prerequisites": ["catalytic-cracking"],
+  "modifiers": {
+    "productionPercent": 14,
+    "slotFreeUpgrades": ["orbital-station"],
+    "crewFreeUpgrades": ["orbital-station"]
+  },
+  "row": 3,
+  "col": 4,
+  "branch": "modules"
+}
+```
+
+### Secret/Optional Node
+
+```json
+{
+  "id": "omega-theory",
+  "name": "Omega Theory",
+  "description": "The final equation. All bonuses combined.",
+  "cost": 40000000,
+  "successChance": 0.28,
+  "prerequisites": ["infinity-loop"],
+  "modifiers": {
+    "productionPercent": 48,
+    "clickPercent": 36
+  },
+  "row": 9,
+  "col": 4,
+  "branch": "modules",
+  "secret": true
+}
+```
+
+### Advanced Node with Research Data Cost
+
+```json
+{
+  "id": "singularity-drill",
+  "name": "Singularity Drill",
+  "description": "Micro black-hole extraction. Legendary production.",
+  "cost": 1200000,
+  "successChance": 0.43,
+  "prerequisites": ["dimensional-mining"],
+  "modifiers": {
+    "productionPercent": 28
+  },
+  "row": 6,
+  "col": 2,
+  "branch": "modules",
+  "researchDataCost": 3
+}
+```
+
+## Research Branches
+
+<Tabs>
+  <Tab title="Core">
+    **Purpose**: Foundation for all other branches
+    
+    **Key Node**:
+    - `mining-theory` - Root node that unlocks miner role and provides +5% production
+    
+    **Characteristics**:
+    - Single node
+    - Must be unlocked first
+    - High success chance (84%)
+  </Tab>
+  
+  <Tab title="Crew">
+    **Purpose**: Unlock crew roles, increase housing, optimize crew usage
+    
+    **Key Nodes**:
+    - `basic-refining` - Unlocks medic role
+    - `crew-quarters` - +1 housing capacity
+    - `orbital-engineering` - Unlocks pilot role
+    - `efficiency` - Unlocks engineer role
+    - `crew-retraining` - Enables role changes
+    - `precision-drilling` - Reduces crew requirements
+    
+    **Characteristics**:
+    - Left side of tree (cols 0-1)
+    - Focus on crew management
+    - Moderate success rates (60-80%)
+  </Tab>
+  
+  <Tab title="Modules">
+    **Purpose**: Increase production, improve clicks, reduce module constraints
+    
+    **Key Nodes**:
+    - `automation` - +10% clicks, drill-mk1 slot-free
+    - `heavy-equipment` - +8% production
+    - `quantum-mining` - +12% production, deep-core-drill slot-free
+    - `neural-boost` - +5% production, +18% clicks
+    - `refinery-core` - +14% production, orbital-station slot/crew-free
+    - `dimensional-mining` - +22% production
+    - `singularity-drill` - +28% production (requires research data)
+    - `architect` - +52% production (requires 5 research data)
+    
+    **Characteristics**:
+    - Center and right of tree (cols 2-12)
+    - Highest production gains
+    - Success rates decrease at higher tiers (28-80%)
+  </Tab>
+  
+  <Tab title="Expeditions">
+    **Purpose**: Reduce expedition time and improve crew safety
+    
+    **Key Nodes**:
+    - `survey-systems` - Unlocks scientist, -5% duration
+    - `faster-probes` - -8% duration
+    - `survival-training` - -5% death chance
+    - `field-medics` - -8% death chance
+    - `expedition-ai` - -6% duration, -4% death chance
+    - `expedition-mastery` - -12% duration, -10% death chance
+    
+    **Characteristics**:
+    - Right side of tree (cols 5-11)
+    - Critical for late-game progression
+    - Both duration and safety modifiers
+  </Tab>
+</Tabs>
+
+## Success Mechanics
+
+<Steps>
+  <Step title="Base Success Chance">
+    Defined in node's `successChance` field (0.0 - 1.0)
+  </Step>
+  
+  <Step title="Scientist Multiplier">
+    Each scientist increases success chance by a percentage defined in `balance.json`
+  </Step>
+  
+  <Step title="Failure Progress">
+    Failed attempts add partial progress toward success:
+    ```
+    progressPerFailure = (1 - baseChance) / maxFailuresUntilGuaranteed
+    ```
+  </Step>
+  
+  <Step title="Cost Reduction">
+    Each failure reduces the next attempt cost:
+    ```
+    effectiveCost = baseCost × (1 - failures × failureDiscount)
+    ```
+  </Step>
+  
+  <Step title="Pity System">
+    After N failures (from balance config), success is guaranteed
+  </Step>
+</Steps>
+
+## Research State
+
+Research state is stored separately from the main save:
+
+<CodeGroup>
+```json Unlocked Research
+// localStorage: 'stellar-miner-research'
+[
+  "mining-theory",
+  "basic-refining",
+  "automation",
+  "heavy-equipment"
+]
+```
+
+```json Research Progress
+// localStorage: 'stellar-miner-research-progress'
+{
+  "researchData": 12,
+  "nodeProgress": {
+    "quantum-mining": { "failures": 2 },
+    "plasma-smelting": { "failures": 1 }
+  }
+}
+```
+
+```json Prestige Research Points
+// localStorage: 'stellar-miner-prestige-research-points'
+// Persists through prestige
+250
+```
+</CodeGroup>
+
+## Modifier Stacking
+
+All percentage modifiers stack **additively**:
+
+```javascript
+// Example: Multiple production bonuses
+mining-theory: +5%
+heavy-equipment: +8%
+deep-extraction: +7%
+
+// Total production multiplier
+totalBonus = 1 + (0.05 + 0.08 + 0.07) = 1.20 (120%)
+```
+
+## Tree Layout
+
+Nodes are positioned in a grid:
+- **Rows** (0-9): Vertical progression from top to bottom
+- **Columns** (0-12): Horizontal spread by branch
+- **Flow**: Generally top-to-bottom with prerequisites
+
+```
+Row 0: [mining-theory] (core)
+Row 1: [crew nodes] [module nodes] [expedition nodes]
+Row 2: [branching continues...]
+...
+Row 9: [endgame nodes]
+```
+
+## Related Schemas
+
+<CardGroup cols={2}>
+  <Card title="Modules Schema" icon="cube" href="/data/modules">
+    Modules that can be modified by research
+  </Card>
+  
+  <Card title="Balance Config" icon="scale-balanced" href="/architecture/ddd-structure">
+    Success chance formulas and pity mechanics
+  </Card>
+  
+  <Card title="Save Format" icon="floppy-disk" href="/data/save-format">
+    How research state is persisted
+  </Card>
+</CardGroup>

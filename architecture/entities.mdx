@@ -1,0 +1,400 @@
+---
+title: Domain Entities
+description: Core domain entities with identity and lifecycle in Stellar Miner
+---
+
+Entities are objects with a unique identity and a lifecycle. In Stellar Miner, entities represent the core game objects that players interact with: players, planets, upgrades, events, and artifacts.
+
+## Player
+
+The central entity representing a player and their progression. The Player holds planets, crew, artifacts, coins, and prestige bonuses.
+
+<ParamField path="id" type="string">
+  Unique player identifier
+</ParamField>
+
+<ParamField path="coins" type="Coins">
+  Current wallet balance (value object)
+</ParamField>
+
+<ParamField path="productionRate" type="ProductionRate">
+  Base coins per second from upgrades (before multipliers)
+</ParamField>
+
+<ParamField path="planets" type="Planet[]">
+  Mutable array of owned planets (each with upgrade slots)
+</ParamField>
+
+<ParamField path="artifacts" type="Artifact[]">
+  Special items with bonuses
+</ParamField>
+
+<ParamField path="prestigeLevel" type="number">
+  Number of times the player has prestiged
+</ParamField>
+
+<ParamField path="totalCoinsEver" type="Decimal">
+  Lifetime coins earned (includes spent coins)
+</ParamField>
+
+<ParamField path="crewByRole" type="CrewByRole">
+  Crew count per role: astronaut, miner, scientist, pilot, medic, engineer
+</ParamField>
+
+<ParamField path="crewAssignedToEquipment" type="number">
+  Astronauts assigned to upgrades that require crew
+</ParamField>
+
+<ParamField path="veteranCount" type="number">
+  Expedition survivors who provide production bonus (lost on prestige)
+</ParamField>
+
+<ParamField path="prestigePlanetBonus" type="number">
+  Permanent production bonus from planets discovered at prestige (+1% per planet)
+</ParamField>
+
+<ParamField path="prestigeResearchBonus" type="number">
+  Permanent production bonus from research nodes at prestige (+0.5% per node)
+</ParamField>
+
+### Production Calculation
+
+The `effectiveProductionRate` getter computes the final coins/second with all multipliers:
+
+```typescript src/domain/entities/Player.ts
+get effectiveProductionRate(): Decimal {
+  const planetBonus = 1 + (this.planets.length - 1) * PLANET_PRODUCTION_BONUS;
+  const prestigeBonus =
+    1 +
+    this.prestigeLevel * PRESTIGE_BONUS_PER_LEVEL +
+    this.prestigePlanetBonus * PRESTIGE_PLANET_BONUS_PER_PLANET +
+    this.prestigeResearchBonus * PRESTIGE_RESEARCH_BONUS_PER_NODE;
+  const minerBonus = 1 + this.crewByRole.miner * MINER_PRODUCTION_BONUS;
+  const otherCrewBonus =
+    1 +
+    (this.crewByRole.scientist + this.crewByRole.pilot + this.crewByRole.medic) * OTHER_CREW_PRODUCTION_BONUS +
+    this.crewByRole.engineer * ENGINEER_PRODUCTION_BONUS;
+  const veteranBonus = 1 + this.veteranCount * VETERAN_PRODUCTION_BONUS;
+  const totalCrewAndVeterans = this.astronautCount + this.veteranCount;
+  const totalHousing = this.planets.reduce((s, p) => s + p.housingCount, 0);
+  const maxCrew = getMaxAstronauts(this.planets.length, totalHousing);
+  const morale =
+    totalCrewAndVeterans === 0
+      ? 1
+      : this.astronautCount <= maxCrew
+        ? 1 + MORALE_BONUS_WHEN_COMFORTABLE
+        : 1 - MORALE_MALUS_WHEN_OVERCROWDED;
+  return this.productionRate.value.mul(
+    planetBonus * prestigeBonus * minerBonus * otherCrewBonus * veteranBonus * morale * this.prestigeRunProductionMult
+  );
+}
+```
+
+### Key Methods
+
+<ParamField path="addCoins(amount)" type="void">
+  Add coins to wallet and totalCoinsEver
+</ParamField>
+
+<ParamField path="spendCoins(amount)" type="void">
+  Deduct coins from wallet
+</ParamField>
+
+<ParamField path="setProductionRate(rate)" type="void">
+  Update base production rate (called after buying/removing upgrades)
+</ParamField>
+
+<ParamField path="hireAstronaut(cost, role)" type="boolean">
+  Hire one crew member in the given role. Returns true if hired.
+</ParamField>
+
+<ParamField path="assignCrewToEquipment(count)" type="boolean">
+  Assign astronauts to equipment (takes from astronaut pool only). Returns true if enough free astronauts.
+</ParamField>
+
+<ParamField path="spendCrewByComposition(comp)" type="boolean">
+  Spend crew for expeditions by composition (astronauts, miners, scientists, pilots, medics, engineers). Returns true if enough of each role.
+</ParamField>
+
+<ParamField path="addVeterans(count)" type="void">
+  Add expedition survivors as veterans (production bonus, not crew capacity)
+</ParamField>
+
+### Factory Methods
+
+```typescript src/domain/entities/Player.ts
+static create(id: string): Player {
+  const firstPlanetName = generatePlanetName(`planet-1-${Date.now()}-${Math.random()}`);
+  const firstPlanet = Planet.create('planet-1', firstPlanetName);
+  return new Player(
+    id,
+    Coins.from(0),
+    ProductionRate.from(0),
+    [firstPlanet],
+    [],
+    0,
+    0,
+    DEFAULT_CREW_BY_ROLE,
+    0,
+    0,
+    0,
+    0
+  );
+}
+
+static createAfterPrestige(
+  oldPlayer: Player,
+  planetsAtPrestige: number,
+  researchNodesAtPrestige: number,
+  runModifiers?: { ... }
+): Player {
+  // Reset to one planet, bank bonuses
+  const newPlanetBonus = oldPlayer.prestigePlanetBonus + Math.max(0, planetsAtPrestige - 1);
+  const newResearchBonus = oldPlayer.prestigeResearchBonus + researchNodesAtPrestige;
+  return new Player(..., newPlanetBonus, newResearchBonus, runModifiers);
+}
+```
+
+---
+
+## Planet
+
+A mining outpost with upgrade slots (expandable) and optional housing for crew capacity.
+
+<ParamField path="id" type="string">
+  Unique planet identifier (e.g. "planet-1")
+</ParamField>
+
+<ParamField path="name" type="string">
+  Generated planet name (e.g. "Kepler-442b")
+</ParamField>
+
+<ParamField path="maxUpgrades" type="number">
+  Total upgrade slots (default 6, expandable by paying coins)
+</ParamField>
+
+<ParamField path="upgrades" type="Upgrade[]">
+  Installed upgrades (mutable array)
+</ParamField>
+
+<ParamField path="installingUpgrades" type="InstallingUpgrade[]">
+  Upgrades currently installing (reserve slot, contribute production after timer)
+</ParamField>
+
+<ParamField path="uninstallingUpgrades" type="UninstallingUpgrade[]">
+  Upgrades scheduled for removal (stay on planet until timer ends)
+</ParamField>
+
+<ParamField path="housingCount" type="number">
+  Number of housing modules (each uses 1 slot, adds +2 crew capacity)
+</ParamField>
+
+<ParamField path="assignedCrew" type="number">
+  Crew currently assigned to this planet (for future per-planet bonuses)
+</ParamField>
+
+<ParamField path="visualSeed" type="number | undefined">
+  Procedural generation seed for planet visuals
+</ParamField>
+
+<ParamField path="discoveryFlavor" type="string | undefined">
+  Flavor text shown when planet was first discovered
+</ParamField>
+
+### Slot Management
+
+```typescript src/domain/entities/Planet.ts
+get usedSlots(): number {
+  const fromUpgrades = this.upgrades.filter((u) => u.usesSlot).length;
+  const fromInstalling = this.installingUpgrades.filter((i) => i.upgrade.usesSlot).length;
+  return fromUpgrades + fromInstalling + this._housingCount;
+}
+
+get freeSlots(): number {
+  return Math.max(0, this._maxUpgrades - this.usedSlots);
+}
+
+hasFreeSlot(): boolean {
+  return this.usedSlots < this._maxUpgrades;
+}
+```
+
+### Upgrade Installation
+
+Upgrades can install instantly or over time (research unlocks):
+
+```typescript src/domain/entities/Planet.ts
+addInstallingUpgrade(upgrade: Upgrade, startAt: number, endsAt: number, rateToAdd: Decimal): void {
+  if (upgrade.usesSlot && !this.hasFreeSlot()) throw new Error('Planet has no free upgrade slot');
+  this.installingUpgrades.push({ upgrade, startAt, endsAt, rateToAdd });
+}
+
+tickInstallations(now: number): Decimal[] {
+  const toAdd: Decimal[] = [];
+  for (let i = this.installingUpgrades.length - 1; i >= 0; i--) {
+    const entry = this.installingUpgrades[i];
+    if (entry.endsAt <= now) {
+      this.upgrades.push(entry.upgrade);
+      toAdd.push(entry.rateToAdd);
+      this.installingUpgrades.splice(i, 1);
+    }
+  }
+  return toAdd;
+}
+```
+
+---
+
+## Upgrade
+
+A purchasable improvement (e.g. Mining Robot, Solar Array).
+
+<ParamField path="id" type="string">
+  Unique upgrade identifier (matches catalog)
+</ParamField>
+
+<ParamField path="name" type="string">
+  Display name
+</ParamField>
+
+<ParamField path="cost" type="Decimal">
+  Base cost (scaled by ownedCount: `baseCost × 1.19^ownedCount`)
+</ParamField>
+
+<ParamField path="effect" type="UpgradeEffect">
+  Value object with `coinsPerSecond` production
+</ParamField>
+
+<ParamField path="usesSlot" type="boolean">
+  If false, this upgrade does not consume a planet slot (default: true)
+</ParamField>
+
+```typescript src/domain/entities/Upgrade.ts
+export class Upgrade {
+  public readonly cost: Decimal;
+  public readonly usesSlot: boolean;
+
+  constructor(
+    public readonly id: string,
+    public readonly name: string,
+    cost: DecimalSource,
+    public readonly effect: UpgradeEffect,
+    usesSlot: boolean = true
+  ) {
+    this.cost = toDecimal(cost);
+    if (this.cost.lt(0)) {
+      throw new Error('Upgrade cost must be non-negative');
+    }
+    this.usesSlot = usesSlot;
+  }
+}
+```
+
+---
+
+## GameEvent
+
+A random in-game event that applies a production multiplier for a duration.
+
+<ParamField path="id" type="string">
+  Unique event identifier
+</ParamField>
+
+<ParamField path="name" type="string">
+  Display name (e.g. "Solar Flare")
+</ParamField>
+
+<ParamField path="effect" type="EventEffect">
+  Value object with `multiplier` and `durationMs`
+</ParamField>
+
+<ParamField path="flavor" type="string | undefined">
+  Optional story text shown in event toast
+</ParamField>
+
+```typescript src/domain/entities/GameEvent.ts
+export class GameEvent {
+  constructor(
+    public readonly id: string,
+    public readonly name: string,
+    public readonly effect: EventEffect,
+    public readonly flavor?: string
+  ) {}
+}
+```
+
+---
+
+## ChoiceEvent
+
+An event that presents the player with choices (e.g. "Risk 1 astronaut for x2 production").
+
+<ParamField path="id" type="string">
+  Unique event identifier
+</ParamField>
+
+<ParamField path="name" type="string">
+  Display name
+</ParamField>
+
+<ParamField path="choices" type="EventChoice[]">
+  Array of choices (value objects with effects and costs)
+</ParamField>
+
+<ParamField path="flavor" type="string | undefined">
+  Optional story text
+</ParamField>
+
+```typescript src/domain/entities/ChoiceEvent.ts
+export class ChoiceEvent {
+  constructor(
+    public readonly id: string,
+    public readonly name: string,
+    public readonly choices: readonly EventChoice[],
+    public readonly flavor?: string
+  ) {
+    if (choices.length === 0) throw new Error('ChoiceEvent must have at least one choice');
+  }
+}
+```
+
+---
+
+## Artifact
+
+A special item with a permanent or temporary bonus (future feature).
+
+<ParamField path="id" type="string">
+  Unique artifact identifier
+</ParamField>
+
+<ParamField path="name" type="string">
+  Display name
+</ParamField>
+
+<ParamField path="effect" type="unknown">
+  Effect definition (to be defined)
+</ParamField>
+
+<ParamField path="isActive" type="boolean">
+  Whether the artifact is currently active
+</ParamField>
+
+```typescript src/domain/entities/Artifact.ts
+export class Artifact {
+  constructor(
+    public readonly id: string,
+    public readonly name: string,
+    public readonly effect: unknown,
+    public readonly isActive: boolean
+  ) {}
+}
+```
+
+---
+
+## Related
+
+- [Domain Services](/architecture/services) - Business logic operating on entities
+- [Aggregates and Value Objects](/architecture/aggregates) - Clusters and immutable values
+- [Architecture Overview](/architecture/ddd-structure) - Full DDD structure

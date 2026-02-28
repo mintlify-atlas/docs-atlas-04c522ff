@@ -1,0 +1,399 @@
+---
+title: Available Scripts
+description: npm scripts for development, testing, and deployment
+---
+
+Stellar Miner includes npm scripts for all common development workflows.
+
+## Development
+
+### Start Dev Server
+
+<CodeGroup>
+```bash npm
+npm run dev
+```
+
+```bash yarn
+yarn dev
+```
+</CodeGroup>
+
+Starts the Vite development server with:
+
+- Hot Module Replacement (HMR)
+- TypeScript compilation
+- Tailwind CSS processing
+- Available at `http://localhost:5173/`
+
+### Run TypeScript CLI
+
+<CodeGroup>
+```bash npm
+npm run start
+```
+
+```bash yarn
+yarn start
+```
+</CodeGroup>
+
+Executes `src/main.ts` directly using **tsx** for domain sanity checks and CLI operations.
+
+<Note>
+This script runs TypeScript without compilation - useful for quick testing of domain logic.
+</Note>
+
+## Building
+
+### Production Build
+
+<CodeGroup>
+```bash npm
+npm run build
+```
+
+```bash yarn
+yarn build
+```
+</CodeGroup>
+
+Creates an optimized production build:
+
+- Outputs to `dist/` directory
+- Targets ES2022
+- Minifies and tree-shakes code
+- Code splits into chunks:
+  - `three` - Three.js library
+  - `vendor` - Vue, Pinia, vue-i18n
+  - `break-infinity` - Break Infinity.js
+- Respects `BASE_PATH` environment variable
+
+### Preview Build
+
+<CodeGroup>
+```bash npm
+npm run preview
+```
+
+```bash yarn
+yarn preview
+```
+</CodeGroup>
+
+Serves the production build locally for testing before deployment.
+
+## Type Checking
+
+### Run TypeScript Compiler
+
+<CodeGroup>
+```bash npm
+npm run typecheck
+```
+
+```bash yarn
+yarn typecheck
+```
+</CodeGroup>
+
+Runs TypeScript compiler with `--noEmit` to check for type errors without generating output.
+
+<Note>
+This is faster than a full build and is used in CI to catch type errors early.
+</Note>
+
+## Testing
+
+### Unit Tests
+
+<CodeGroup>
+```bash npm
+npm run test
+```
+
+```bash yarn
+yarn test
+```
+</CodeGroup>
+
+Runs all unit tests once using Vitest.
+
+- Test files: `src/**/*.test.ts`
+- Environment: Node.js
+- Framework: Vitest with globals
+
+### Watch Mode
+
+<CodeGroup>
+```bash npm
+npm run test:watch
+```
+
+```bash yarn
+yarn test:watch
+```
+</CodeGroup>
+
+Runs Vitest in watch mode - automatically re-runs tests when files change.
+
+### Coverage Report
+
+<CodeGroup>
+```bash npm
+npm run test:coverage
+```
+
+```bash yarn
+yarn test:coverage
+```
+</CodeGroup>
+
+Generates test coverage reports:
+
+- **Formats**: Text (console), HTML, LCOV
+- **Provider**: V8
+- **Thresholds**: 76% for statements, branches, functions, lines
+- **Output**: `coverage/` directory
+
+#### Coverage Exclusions
+
+- Test files (`*.test.ts`)
+- Entry points (`main.ts`, `game.ts`, `index.ts`)
+- Presentation layer (tested via E2E)
+- Handler files (integration-focused)
+- Version and changelog files
+
+### E2E Tests
+
+<CodeGroup>
+```bash npm
+npm run test:e2e
+```
+
+```bash yarn
+yarn test:e2e
+```
+</CodeGroup>
+
+Runs end-to-end tests using Playwright:
+
+- **Test directory**: `e2e/`
+- **Browser**: Chromium (Desktop Chrome)
+- **Auto-starts**: Development server at `http://localhost:5173/`
+- **Timeout**: 60s per test
+- **Reporter**: HTML report
+- **Retries**: 2 in CI, 0 locally
+
+### Validate JSON
+
+<CodeGroup>
+```bash npm
+npm run test:json
+```
+
+```bash yarn
+yarn test:json
+```
+</CodeGroup>
+
+Validates JSON data files in `src/data/` using a custom validation script.
+
+## Code Quality
+
+### Lint
+
+<CodeGroup>
+```bash npm
+npm run lint
+```
+
+```bash yarn
+yarn lint
+```
+</CodeGroup>
+
+Runs ESLint on all TypeScript files in `src/`:
+
+- Parser: `@typescript-eslint/parser`
+- Rules: TypeScript recommended + Prettier integration
+- Warnings for unused vars (except `_` prefix)
+
+### Format
+
+<CodeGroup>
+```bash npm
+npm run format
+```
+
+```bash yarn
+yarn format
+```
+</CodeGroup>
+
+Formats all TypeScript files using Prettier:
+
+- Single quotes
+- Semicolons
+- 2-space indentation
+- ES5 trailing commas
+
+<Note>
+Run `npm run lint` before committing to catch issues. The CI pipeline will fail if linting fails.
+</Note>
+
+## Additional Scripts
+
+### Kanban Board
+
+<CodeGroup>
+```bash npm
+npm run kanban
+```
+
+```bash yarn
+yarn kanban
+```
+</CodeGroup>
+
+Starts the development server for the kanban board (separate project in `kanban/` directory).
+
+### Complexity Report
+
+<CodeGroup>
+```bash npm
+npm run cpm:report
+```
+
+```bash yarn
+yarn cpm:report
+```
+</CodeGroup>
+
+Generates a code complexity report using a Python script (`scripts/report.py`).
+
+<Note>
+Requires Python 3 to be installed on your system.
+</Note>
+
+## CI/CD Pipeline
+
+GitHub Actions automatically runs these scripts on every push and PR:
+
+### Workflow Steps
+
+<Steps>
+  <Step title="Install Dependencies">
+    ```bash
+    npm ci
+    ```
+    
+    Uses Node 20 with dependency caching for faster builds.
+  </Step>
+
+  <Step title="Type Check">
+    ```bash
+    npm run typecheck
+    ```
+    
+    Validates TypeScript types across the codebase.
+  </Step>
+
+  <Step title="Run Tests">
+    ```bash
+    npm test
+    ```
+    
+    Executes all unit tests.
+  </Step>
+
+  <Step title="Generate Coverage">
+    ```bash
+    npm run test:coverage
+    ```
+    
+    Creates coverage report (uploaded as artifact for 7 days).
+  </Step>
+
+  <Step title="Build Production">
+    ```bash
+    npm run build
+    ```
+    
+    Creates optimized build with `BASE_PATH` set for GitHub Pages.
+  </Step>
+
+  <Step title="Deploy (main/master only)">
+    Deploys `dist/` to GitHub Pages when pushing to `main` or `master` branch.
+  </Step>
+</Steps>
+
+### GitHub Pages Setup
+
+1. Go to repository **Settings → Pages**
+2. Set **Source** to "GitHub Actions"
+3. Site will be available at `https://<user>.github.io/<repo>/`
+
+<Note>
+The `BASE_PATH` environment variable is automatically set to your repo name for GitHub Pages deployment.
+</Note>
+
+## Script Reference
+
+Complete table of all available scripts:
+
+| Script | Description |
+|--------|-------------|
+| `dev` | Start Vite dev server |
+| `build` | Production build |
+| `preview` | Preview production build |
+| `start` | Run `src/main.ts` with tsx |
+| `typecheck` | TypeScript check (no emit) |
+| `test` | Run Vitest once |
+| `test:watch` | Run Vitest in watch mode |
+| `test:coverage` | Run tests with coverage |
+| `test:e2e` | Run Playwright E2E tests |
+| `test:json` | Validate JSON data files |
+| `lint` | Run ESLint on `src` |
+| `format` | Format TypeScript with Prettier |
+| `kanban` | Start kanban board dev server |
+| `cpm:report` | Generate complexity report |
+
+## Common Workflows
+
+### Before Committing
+
+```bash
+npm run lint
+npm run typecheck
+npm run test
+```
+
+### Full Validation
+
+```bash
+npm run lint
+npm run typecheck
+npm run test:coverage
+npm run test:e2e
+npm run build
+```
+
+### Quick Iteration
+
+```bash
+npm run dev
+# In another terminal:
+npm run test:watch
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Development Setup" icon="code" href="/dev/setup">
+    Configure your development environment
+  </Card>
+  <Card title="Project Structure" icon="folder-tree" href="/dev/project-structure">
+    Understand the codebase architecture
+  </Card>
+</CardGroup>

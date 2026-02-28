@@ -1,0 +1,422 @@
+---
+title: Deployment
+description: Deploy Stellar Miner to GitHub Pages with automated CI/CD
+---
+
+Stellar Miner uses GitHub Actions to automatically build, test, and deploy to GitHub Pages on every push to the main branch.
+
+## GitHub Pages Setup
+
+GitHub Pages is the recommended deployment platform for Stellar Miner.
+
+<Steps>
+
+<Step title="Enable GitHub Pages">
+In your repository settings:
+
+1. Go to **Settings → Pages**
+2. Under **Source**, select **GitHub Actions**
+3. Save the changes
+
+Your site will be available at: `https://<username>.github.io/<repo-name>/`
+</Step>
+
+<Step title="Configure base path">
+The workflow automatically sets the base path to match your repository name. The build uses the `BASE_PATH` environment variable:
+
+```typescript vite.config.ts
+export default defineConfig({
+  base: process.env.BASE_PATH ?? '/'
+});
+```
+
+For repo `stellar-miner`, the base path becomes `/stellar-miner/`.
+</Step>
+
+<Step title="Push to main branch">
+The deployment workflow triggers automatically on pushes to `main` or `master`:
+
+```bash
+git add .
+git commit -m "Your changes"
+git push origin main
+```
+
+GitHub Actions will build and deploy your site automatically.
+</Step>
+
+</Steps>
+
+<Note>
+If your repository name contains spaces, they are automatically converted to hyphens for the URL path.
+</Note>
+
+## CI/CD Workflow
+
+The complete CI/CD pipeline is defined in `.github/workflows/ci.yml`.
+
+### Workflow Overview
+
+```yaml .github/workflows/ci.yml
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+```
+
+The workflow runs on:
+- Every push to `main` or `master`
+- Every pull request targeting `main` or `master`
+
+### Pipeline Stages
+
+<Steps>
+
+<Step title="Install Dependencies">
+```yaml
+- name: Setup Node
+  uses: actions/setup-node@v4
+  with:
+    node-version: '20'
+    cache: 'yarn'
+
+- name: Enable Corepack (yarn)
+  run: corepack enable
+
+- name: Install dependencies
+  run: yarn install --frozen-lockfile
+```
+
+Uses Node.js 20 with Yarn dependency caching for faster builds.
+</Step>
+
+<Step title="Type Check">
+```yaml
+- name: Typecheck
+  run: yarn typecheck
+```
+
+Runs TypeScript compiler in check mode (`tsc --noEmit`) to catch type errors.
+</Step>
+
+<Step title="Run Tests">
+```yaml
+- name: Run tests
+  run: yarn test
+
+- name: Run coverage
+  run: yarn test:coverage
+```
+
+Executes all Vitest unit tests and generates coverage reports.
+</Step>
+
+<Step title="Upload Coverage">
+```yaml
+- name: Upload coverage (lcov)
+  uses: actions/upload-artifact@v4
+  if: steps.coverage.outcome == 'success'
+  with:
+    name: coverage-lcov
+    path: coverage/
+    retention-days: 7
+```
+
+Uploads coverage reports as artifacts, retained for 7 days.
+</Step>
+
+<Step title="Build Application">
+```yaml
+- name: Set base path for GitHub Pages
+  id: base
+  run: |
+    slug=$(echo '${{ github.event.repository.name }}' | sed 's/ /-/g')
+    echo "path=/$slug/" >> $GITHUB_OUTPUT
+
+- name: Build
+  run: yarn build
+  env:
+    BASE_PATH: ${{ steps.base.outputs.path }}
+```
+
+Builds the production bundle with the correct base path for GitHub Pages.
+</Step>
+
+<Step title="Deploy to GitHub Pages">
+```yaml
+deploy:
+  name: Deploy to GitHub Pages
+  needs: test-and-build
+  if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+  runs-on: ubuntu-latest
+  permissions:
+    pages: write
+    id-token: write
+  environment:
+    name: github-pages
+    url: ${{ steps.deploy.outputs.page_url }}
+  steps:
+    - name: Deploy to GitHub Pages
+      uses: actions/deploy-pages@v4
+```
+
+Deploys only on pushes to main/master (not on PRs).
+</Step>
+
+</Steps>
+
+## Build Configuration
+
+### Vite Build Settings
+
+Production builds are optimized with code splitting:
+
+```typescript vite.config.ts
+build: {
+  outDir: 'dist',
+  target: 'es2022',
+  chunkSizeWarningLimit: 600,
+  rollupOptions: {
+    input: ['index.html', 'balance.html'],
+    output: {
+      manualChunks(id) {
+        if (id.includes('node_modules')) {
+          if (id.includes('three')) return 'three';
+          if (id.includes('vue') || id.includes('pinia')) return 'vendor';
+          if (id.includes('break_infinity')) return 'break-infinity';
+        }
+      }
+    }
+  }
+}
+```
+
+### Chunk Strategy
+
+- **vendor**: Vue, Pinia, Vue I18n
+- **three**: Three.js (3D graphics)
+- **break-infinity**: Large number library
+- **main**: Application code
+
+This improves caching and initial load performance.
+
+## Manual Deployment
+
+### Local Build
+
+Build the application locally:
+
+<CodeGroup>
+
+```bash npm
+npm run build
+```
+
+```bash yarn
+yarn build
+```
+
+</CodeGroup>
+
+Output is written to the `dist/` directory.
+
+### Preview Build
+
+Preview the production build locally:
+
+<CodeGroup>
+
+```bash npm
+npm run preview
+```
+
+```bash yarn
+yarn preview
+```
+
+</CodeGroup>
+
+Opens a local server serving the built files from `dist/`.
+
+### Custom Base Path
+
+Build with a custom base path:
+
+```bash
+BASE_PATH=/my-custom-path/ npm run build
+```
+
+## Deployment Checklist
+
+<Steps>
+
+<Step title="Verify tests pass locally">
+```bash
+npm test
+npm run test:coverage
+```
+
+Ensure all tests pass and coverage meets the 76% threshold.
+</Step>
+
+<Step title="Check type safety">
+```bash
+npm run typecheck
+```
+
+Fix any TypeScript errors before deploying.
+</Step>
+
+<Step title="Build successfully">
+```bash
+npm run build
+```
+
+Verify the build completes without errors.
+</Step>
+
+<Step title="Preview the build">
+```bash
+npm run preview
+```
+
+Test the production build locally to catch any runtime issues.
+</Step>
+
+<Step title="Push to main">
+```bash
+git push origin main
+```
+
+GitHub Actions handles the rest automatically.
+</Step>
+
+</Steps>
+
+## Monitoring Deployments
+
+### View Workflow Status
+
+1. Go to the **Actions** tab in your GitHub repository
+2. Click on the most recent workflow run
+3. View logs for each step
+
+### Check Deployment URL
+
+After deployment completes:
+
+1. Open the workflow run
+2. Click on the **Deploy to GitHub Pages** job
+3. Find the deployment URL in the environment section
+
+### Download Coverage Reports
+
+1. Go to the **Actions** tab
+2. Click on a workflow run
+3. Scroll to **Artifacts**
+4. Download `coverage-lcov`
+5. Open `coverage/index.html` in your browser
+
+## Troubleshooting
+
+### Deployment Fails
+
+<Steps>
+
+<Step title="Check permissions">
+Ensure your workflow has the correct permissions:
+
+```yaml
+permissions:
+  pages: write
+  id-token: write
+```
+</Step>
+
+<Step title="Verify Pages settings">
+In **Settings → Pages**, confirm:
+- Source is set to "GitHub Actions"
+- Not set to a branch
+</Step>
+
+<Step title="Review workflow logs">
+Check the Actions tab for detailed error messages in the deployment step.
+</Step>
+
+</Steps>
+
+### Assets Not Loading
+
+<Steps>
+
+<Step title="Check base path">
+Verify the base path matches your repository name:
+
+```javascript
+// Should be: /stellar-miner/
+// Not: /
+```
+</Step>
+
+<Step title="Inspect network requests">
+Open browser DevTools → Network tab and check for 404 errors on asset URLs.
+</Step>
+
+<Step title="Rebuild with correct BASE_PATH">
+Manually set the base path if needed:
+
+```bash
+BASE_PATH=/your-repo-name/ npm run build
+```
+</Step>
+
+</Steps>
+
+### Tests Fail in CI
+
+<Note>
+The deployment only proceeds if all tests pass. Fix any test failures before the deployment step runs.
+</Note>
+
+Check the test logs in the workflow run:
+
+```bash
+# Run tests locally to debug
+npm test
+npm run test:coverage
+```
+
+## Alternative Deployment
+
+While GitHub Pages is recommended, you can deploy to other platforms:
+
+### Vercel
+
+1. Import your GitHub repository in Vercel
+2. Set build command: `npm run build`
+3. Set output directory: `dist`
+4. Deploy
+
+### Netlify
+
+1. Connect your GitHub repository
+2. Build command: `npm run build`
+3. Publish directory: `dist`
+4. Deploy
+
+### Custom Server
+
+```bash
+# Build locally
+npm run build
+
+# Upload dist/ to your server
+scp -r dist/* user@server:/var/www/html/
+```

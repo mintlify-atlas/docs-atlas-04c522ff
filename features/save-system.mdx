@@ -1,0 +1,518 @@
+---
+title: Save/Load System
+description: Game state persistence, offline progress, and save/load mechanics in Stellar Miner
+---
+
+## Overview
+
+Stellar Miner's save system automatically persists game state to localStorage, handles offline progress calculation, and provides import/export functionality. The system is implemented in `SaveLoadService.ts`.
+
+## Save Format
+
+### Current Version
+
+<CodeGroup>
+```typescript SaveLoadService.ts:18
+export const SAVE_VERSION = 1;
+```
+</CodeGroup>
+
+### SavedSession Structure
+
+<CodeGroup>
+```typescript SaveLoadService.ts:80-114
+export type SavedSession = {
+  version?: number;
+  id: string;
+  player: {
+    id: string;
+    coins: number | string;
+    productionRate: number | string;
+    planets?: SavedPlanet[];
+    upgrades?: SavedUpgrade[];
+    artifacts: Array<{ id: string; name: string; effect: unknown; isActive: boolean }>;
+    prestigeLevel: number;
+    prestigePlanetBonus?: number;
+    prestigeResearchBonus?: number;
+    /** Prestige run choice id for this run (optional run bonus). */
+    prestigeRunChoiceId?: string | null;
+    totalCoinsEver: number | string;
+    astronautCount?: number;
+    crewByRole?: SavedCrewByRole;
+    crewAssignedToEquipment?: number;
+    veteranCount?: number;
+  };
+  activeEvents: Array<{ id: string; name: string; effect: { multiplier: number; durationMs: number } }>;
+  runStats?: SavedRunStats;
+  discoveredEventIds?: string[];
+  discoveredSetIds?: string[];
+  codexUnlocks?: Array<{ id: string; at: number }>;
+  narratorShown?: string[];
+  expedition?: SavedExpedition;
+  /** Unlocked research node ids (restored on import so click/production modifiers work). */
+  unlockedResearch?: string[];
+  /** Research progress (failures, research data). Restored on import. */
+  researchProgress?: { researchData: number; nodeProgress: Record<string, { failures: number }> };
+  /** Prestige research points (survive prestige). Restored on import. */
+  prestigeResearchPoints?: number;
+};
+```
+</CodeGroup>
+
+### Component Types
+
+<CodeGroup>
+```typescript SaveLoadService.ts:36-78
+export type SavedUpgrade = { id: string; name: string; cost: number | string; effect: { coinsPerSecond: number | string } };
+export type SavedInstallingUpgrade = { upgrade: SavedUpgrade; startAt?: number; endsAt: number; rateToAdd: number | string };
+export type SavedUninstallingUpgrade = { upgradeId: string; startAt?: number; endsAt: number };
+export type SavedPlanet = {
+  id: string;
+  name: string;
+  maxUpgrades: number;
+  upgrades: SavedUpgrade[];
+  housing?: number;
+  assignedCrew?: number;
+  visualSeed?: number;
+  installingUpgrades?: SavedInstallingUpgrade[];
+  uninstallingUpgrades?: SavedUninstallingUpgrade[];
+  discoveryFlavor?: string;
+};
+type SavedCrewByRole = {
+  astronaut?: number;
+  miner?: number;
+  scientist?: number;
+  pilot?: number;
+  medic?: number;
+  engineer?: number;
+};
+
+export type SavedRunStats = {
+  runStartTime: number;
+  runCoinsEarned: number;
+  runQuestsClaimed: number;
+  runEventsTriggered: number;
+  runMaxComboMult: number;
+  runNewSystemDiscoveries?: number;
+  runConsecutiveNegativeSurvived?: number;
+  runMaxConsecutiveNegativeSurvived?: number;
+};
+
+export type SavedExpedition = {
+  endsAt: number;
+  composition: Record<string, number>;
+  durationMs: number;
+  difficulty?: string;
+  /** Expedition mission type: scout | mining | rescue. Omitted in legacy saves (treated as 'mining'). */
+  type?: string;
+};
+```
+</CodeGroup>
+
+## Storage Keys
+
+<CodeGroup>
+```typescript SaveLoadService.ts:20-24
+export const SESSION_STORAGE_KEY = 'stellar-miner-session';
+export const LAST_SAVE_KEY = 'stellar-miner-last-save';
+const PROGRESSION_KEY = 'stellar-miner-progression';
+const STATS_STORAGE_KEY = 'stellar-miner-stats';
+const STATS_HISTORY_STORAGE_KEY = 'stellar-miner-stats-history';
+```
+</CodeGroup>
+
+## Auto-Save
+
+### Save Interval
+
+Game state is automatically saved at regular intervals (configured in `gameConfig.timing.saveIntervalMs`, typically 5000ms / 5 seconds).
+
+### Save Process
+
+<CodeGroup>
+```typescript SaveLoadService.ts:179-211
+async save(
+  session: GameSession,
+  runStats?: SavedRunStats,
+  options?: { discoveredEventIds?: string[]; discoveredSetIds?: string[]; codexUnlocks?: Array<{ id: string; at: number }>; narratorShown?: string[]; expedition?: SavedExpedition | null }
+): Promise<void> {
+  if (typeof performance !== 'undefined' && performance.mark) performance.mark('save-start');
+  const payload = this.serialize(session, runStats, options);
+  if (typeof localStorage === 'undefined') return;
+  const now = Date.now();
+  try {
+    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(payload));
+  } catch (e) {
+    const err = e instanceof Error ? e.message : String(e);
+    emit('save_failed', { error: err });
+    try {
+      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      emit('save_failed', { error: 'retry failed' });
+    }
+    return;
+  }
+  const lastSaveRaw = localStorage.getItem(LAST_SAVE_KEY);
+  const lastSave = lastSaveRaw ? parseInt(lastSaveRaw, 10) : 0;
+  const elapsed = lastSave > 0 ? now - lastSave : 0;
+  const statsRaw = localStorage.getItem(STATS_STORAGE_KEY);
+  const stats = statsRaw ? (JSON.parse(statsRaw) as { firstPlayedAt?: number; totalPlayTimeMs?: number }) : {};
+  const totalPlayTimeMs = (stats.totalPlayTimeMs ?? 0) + elapsed;
+  const firstPlayedAt = stats.firstPlayedAt ?? now;
+  localStorage.setItem(STATS_STORAGE_KEY, JSON.stringify({ firstPlayedAt, totalPlayTimeMs }));
+  localStorage.setItem(LAST_SAVE_KEY, String(now));
+  if (typeof performance !== 'undefined' && performance.mark) performance.mark('save-end');
+  emit('save_success', undefined);
+}
+```
+</CodeGroup>
+
+### Error Handling
+
+If a save fails (e.g., localStorage quota exceeded):
+1. Emit `save_failed` event with error message
+2. Retry once
+3. If retry fails, emit another `save_failed` event
+
+### Play Time Tracking
+
+Each save updates:
+- `totalPlayTimeMs`: Cumulative time played
+- `firstPlayedAt`: Timestamp of first save
+- Both stored in `stellar-miner-stats`
+
+## Load Process
+
+<CodeGroup>
+```typescript SaveLoadService.ts:213-311
+async load(): Promise<{ session: GameSession; runStats?: SavedRunStats; discoveredEventIds?: string[]; discoveredSetIds?: string[]; codexUnlocks?: Array<{ id: string; at: number }>; narratorShown?: string[]; expedition?: SavedExpedition } | null> {
+  if (typeof localStorage === 'undefined') return null;
+  const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+  if (!raw) return null;
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isSavedSession(data)) return null;
+  let session: GameSession;
+  try {
+    session = this.deserialize(data);
+  } catch {
+    return null;
+  }
+  // ... offline progress calculation (lines 230-309)
+  return { session, runStats, discoveredEventIds, discoveredSetIds, codexUnlocks, narratorShown, expedition };
+}
+```
+</CodeGroup>
+
+### Validation
+
+<CodeGroup>
+```typescript SaveLoadService.ts:116-129
+function isSavedSession(data: unknown): data is SavedSession {
+  if (!data || typeof data !== 'object') return false;
+  const o = data as Record<string, unknown>;
+  if (typeof o.id !== 'string') return false;
+  if (!o.player || typeof o.player !== 'object') return false;
+  const p = o.player as Record<string, unknown>;
+  if (typeof p.id !== 'string') return false;
+  if (typeof p.coins !== 'number' && typeof p.coins !== 'string') return false;
+  if (typeof p.productionRate !== 'number' && typeof p.productionRate !== 'string') return false;
+  if (!Array.isArray(p.artifacts) || typeof p.prestigeLevel !== 'number') return false;
+  if (typeof p.totalCoinsEver !== 'number' && typeof p.totalCoinsEver !== 'string') return false;
+  if (!Array.isArray(o.activeEvents)) return false;
+  return true;
+}
+```
+</CodeGroup>
+
+Saves must pass validation checks or loading returns `null`.
+
+## Offline Progress
+
+### Minimum Absence
+
+<CodeGroup>
+```typescript SaveLoadService.ts:25
+const MIN_OFFLINE_MS = 60_000; // 1 min before offline progress counts
+```
+</CodeGroup>
+
+Offline progress only applies if the player was away for at least 1 minute.
+
+### Soft Cap System
+
+Offline progress uses a soft cap with decay rather than a hard cutoff:
+
+<CodeGroup>
+```typescript SaveLoadService.ts:26-34
+const FULL_CAP_OFFLINE_MS = 12 * 60 * 60 * 1000; // full rate up to 12h
+// Soft cap: no hard stop. Decay after 12h → 80% at 14h, 50% at 24h, 25% at 48h, then 25% floor.
+const DECAY_12_14H_MS = 2 * 60 * 60 * 1000;
+const DECAY_12_14H_MULT = 0.8;
+const DECAY_14_24H_MS = 10 * 60 * 60 * 1000;
+const DECAY_14_24H_AVG_MULT = 0.65; // average of 80% and 50%
+const DECAY_24_48H_MS = 24 * 60 * 60 * 1000;
+const DECAY_24_48H_AVG_MULT = 0.375; // average of 50% and 25%
+const DECAY_48H_PLUS_MULT = 0.25;
+```
+</CodeGroup>
+
+### Calculation
+
+| Time Offline | Production Rate |
+|--------------|----------------|
+| 0-12 hours | 100% |
+| 12-14 hours | 80% |
+| 14-24 hours | 80% → 50% (linear decay) |
+| 24-48 hours | 50% → 25% (linear decay) |
+| 48+ hours | 25% (floor) |
+
+<CodeGroup>
+```typescript SaveLoadService.ts:264-297 (excerpt)
+if (elapsed >= MIN_OFFLINE_MS && session.player.productionRate.value.gt(0)) {
+  const researchMult = getResearchMult();
+  let effectiveSeconds = 0;
+  const elapsedSec = elapsed / 1000;
+  const cap12hSec = FULL_CAP_OFFLINE_MS / 1000;
+  const decay12_14Sec = DECAY_12_14H_MS / 1000;
+  const decay14_24Sec = DECAY_14_24H_MS / 1000;
+  const decay24_48Sec = DECAY_24_48H_MS / 1000;
+  if (elapsedSec <= cap12hSec) {
+    effectiveSeconds = elapsedSec;
+  } else if (elapsedSec <= cap12hSec + decay12_14Sec) {
+    effectiveSeconds = cap12hSec + (elapsedSec - cap12hSec) * DECAY_12_14H_MULT;
+  } else if (elapsedSec <= cap12hSec + decay12_14Sec + decay14_24Sec) {
+    const in14_24 = elapsedSec - cap12hSec - decay12_14Sec;
+    effectiveSeconds =
+      cap12hSec +
+      decay12_14Sec * DECAY_12_14H_MULT +
+      in14_24 * DECAY_14_24H_AVG_MULT;
+  } else if (elapsedSec <= cap12hSec + decay12_14Sec + decay14_24Sec + decay24_48Sec) {
+    const in24_48 = elapsedSec - cap12hSec - decay12_14Sec - decay14_24Sec;
+    effectiveSeconds =
+      cap12hSec +
+      decay12_14Sec * DECAY_12_14H_MULT +
+      decay14_24Sec * DECAY_14_24H_AVG_MULT +
+      in24_48 * DECAY_24_48H_AVG_MULT;
+  } else {
+    const extra48 = elapsedSec - cap12hSec - decay12_14Sec - decay14_24Sec - decay24_48Sec;
+    effectiveSeconds =
+      cap12hSec +
+      decay12_14Sec * DECAY_12_14H_MULT +
+      decay14_24Sec * DECAY_14_24H_AVG_MULT +
+      decay24_48Sec * DECAY_24_48H_AVG_MULT +
+      extra48 * DECAY_48H_PLUS_MULT;
+  }
+```
+</CodeGroup>
+
+### Bonus Multipliers
+
+Offline coins are calculated with:
+- Production rate
+- Research multiplier
+- Module set bonus multiplier
+
+<CodeGroup>
+```typescript SaveLoadService.ts:298-303
+const setBonusMult = getSetBonusMultiplier(session.player);
+const offlineCoins = session.player.effectiveProductionRate
+  .mul(effectiveSeconds)
+  .mul(researchMult)
+  .mul(setBonusMult);
+session.player.addCoins(offlineCoins);
+```
+</CodeGroup>
+
+### Offline Progress Tracking
+
+<CodeGroup>
+```typescript SaveLoadService.ts:139-168
+private lastOfflineCoinsApplied = 0;
+private lastOfflineHoursApplied = 0;
+private lastOfflineWasCapped = false;
+
+getLastOfflineCoins(): number {
+  const n = this.lastOfflineCoinsApplied;
+  this.lastOfflineCoinsApplied = 0;
+  return n;
+}
+
+getLastOfflineHours(): number {
+  const h = this.lastOfflineHoursApplied;
+  this.lastOfflineHoursApplied = 0;
+  return h;
+}
+
+getLastOfflineWasCapped(): boolean {
+  const v = this.lastOfflineWasCapped;
+  this.lastOfflineWasCapped = false;
+  return v;
+}
+```
+</CodeGroup>
+
+These methods allow the UI to display an "offline progress" notification after loading.
+
+## Export and Import
+
+### Export
+
+<CodeGroup>
+```typescript SaveLoadService.ts:324-330
+/** Export current session as JSON string (for copy/download). Optionally include runStats and extras (e.g. codexUnlocks). */
+exportSession(
+  session: GameSession,
+  options?: { runStats?: SavedRunStats; discoveredEventIds?: string[]; discoveredSetIds?: string[]; codexUnlocks?: Array<{ id: string; at: number }>; narratorShown?: string[]; expedition?: SavedExpedition | null }
+): string {
+  return JSON.stringify(this.serialize(session, options?.runStats, options));
+}
+```
+</CodeGroup>
+
+Returns a JSON string containing the full game state, which can be:
+- Copied to clipboard
+- Downloaded as a `.json` file
+- Shared with other players
+
+### Import
+
+<CodeGroup>
+```typescript SaveLoadService.ts:332-355
+/** Import session from JSON string. Returns null if invalid. Restores unlocked research to localStorage when present. */
+importSession(json: string): GameSession | null {
+  try {
+    const data = JSON.parse(json) as unknown;
+    if (!isSavedSession(data)) return null;
+    const session = this.deserialize(data);
+    if (typeof localStorage !== 'undefined' && Array.isArray(data.unlockedResearch)) {
+      const ids = data.unlockedResearch.filter((id: unknown) => typeof id === 'string') as string[];
+      if (ids.length > 0) localStorage.setItem(RESEARCH_STORAGE_KEY, JSON.stringify(ids));
+    }
+    if (typeof localStorage !== 'undefined' && data.researchProgress) {
+      const rp = data.researchProgress as { researchData?: number; nodeProgress?: Record<string, { failures: number }> };
+      if (typeof rp.researchData === 'number' && rp.nodeProgress && typeof rp.nodeProgress === 'object') {
+        setResearchProgressState({ researchData: rp.researchData, nodeProgress: rp.nodeProgress });
+      }
+    }
+    if (typeof localStorage !== 'undefined' && typeof data.prestigeResearchPoints === 'number' && data.prestigeResearchPoints >= 0) {
+      localStorage.setItem(PRESTIGE_RESEARCH_POINTS_KEY, String(data.prestigeResearchPoints));
+    }
+    return session;
+  } catch {
+    return null;
+  }
+}
+```
+</CodeGroup>
+
+When importing:
+1. Validates JSON format
+2. Deserializes to `GameSession` object
+3. Restores research state to localStorage
+4. Returns `null` if invalid
+
+### Validation
+
+<CodeGroup>
+```typescript SaveLoadService.ts:357-365
+/** Validate raw JSON string without deserializing. */
+validateSavePayload(json: string): boolean {
+  try {
+    const data = JSON.parse(json) as unknown;
+    return isSavedSession(data);
+  } catch {
+    return false;
+  }
+}
+```
+</CodeGroup>
+
+Can validate a save string without fully deserializing (useful for UI feedback).
+
+## Clear Progress
+
+<CodeGroup>
+```typescript SaveLoadService.ts:313-322
+clearProgress(): void {
+  if (typeof localStorage !== 'undefined') {
+    localStorage.removeItem(SESSION_STORAGE_KEY);
+    localStorage.removeItem(LAST_SAVE_KEY);
+    localStorage.removeItem(PROGRESSION_KEY);
+    localStorage.removeItem(STATS_STORAGE_KEY);
+    localStorage.removeItem(STATS_HISTORY_STORAGE_KEY);
+    localStorage.removeItem(RESEARCH_STORAGE_KEY);
+  }
+}
+```
+</CodeGroup>
+
+Deletes all game progress from localStorage. **Does not** delete:
+- Settings (`stellar-miner-settings`)
+- Achievements (`stellar-miner-achievements`)
+- Total clicks (`stellar-miner-total-clicks`)
+
+<Warning>
+Clear Progress is irreversible unless the player has exported their save.
+</Warning>
+
+## Serialization
+
+The `serialize()` method (lines 367-461) converts a `GameSession` object into `SavedSession` format:
+
+- Converts `Decimal` values to strings for JSON compatibility
+- Includes optional metadata (runStats, codex, narrator, expedition)
+- Embeds unlocked research and research progress
+- Stores prestige research points
+
+This ensures large numbers (using `break_infinity.js`) are properly saved and restored.
+
+## Last Save Timestamp
+
+<CodeGroup>
+```typescript SaveLoadService.ts:170-177
+/** Timestamp (ms) of last successful save, or null if never saved. */
+getLastSaveTimestamp(): number | null {
+  if (typeof localStorage === 'undefined') return null;
+  const raw = localStorage.getItem(LAST_SAVE_KEY);
+  if (!raw) return null;
+  const n = parseInt(raw, 10);
+  return Number.isFinite(n) ? n : null;
+}
+```
+</CodeGroup>
+
+Used to:
+- Calculate offline time
+- Display "last saved" time in UI
+- Track play session duration
+
+## Best Practices
+
+### For Players
+
+1. **Export regularly**: Back up your save before major updates
+2. **Use import/export**: Transfer saves between devices
+3. **Don't edit saves manually**: Invalid saves will fail to load
+
+### For Developers
+
+1. **Version saves**: Increment `SAVE_VERSION` for breaking changes
+2. **Graceful degradation**: Use optional fields for new features
+3. **Validate thoroughly**: Check all fields in `isSavedSession()`
+4. **Handle Decimal**: Convert large numbers to/from strings
+
+<Tip>
+The soft cap system for offline progress prevents abuse while still rewarding players who return after long breaks.
+</Tip>
+
+## Related Systems
+
+- **Settings**: Stored separately, not affected by Clear Progress
+- **Achievements**: Persist independently of save data
+- **Research**: Unlocked nodes stored in localStorage, embedded in saves
+- **Progression**: Unlocked features persist separately from save data
